@@ -50,11 +50,14 @@ public sealed record ProfilePaths(string Root, string RoamingAppData, string Hom
     /// <c>%APPDATA%</c> in the package's own folder, and the packaged Claude moves the main account's
     /// data to <c>%LOCALAPPDATA%\Claude-Data</c>.
     /// </summary>
-    public string EffectiveDesktopDataDirectory(Profile profile)
-    {
-        var named = DesktopDataDirectory(profile) ?? ClaudeDesktopDefaultDataDirectory;
-        return PackagePlaces(profile).FirstOrDefault(place => FileExists(WindowsPath.Join(place, "config.json"))) ?? named;
-    }
+    public string EffectiveDesktopDataDirectory(Profile profile) =>
+        PackagePlaces(profile).FirstOrDefault(place => FileExists(WindowsPath.Join(place, "config.json"))) ?? NamedDesktopDataDirectory(profile);
+
+    /// <summary>Every folder the account's Claude files may be in, the one Claude is started with last.</summary>
+    public IEnumerable<string> DesktopDataPlaces(Profile profile) => PackagePlaces(profile).Append(NamedDesktopDataDirectory(profile));
+
+    /// <summary>The folder Claude is started with, or its own for the main account.</summary>
+    public string NamedDesktopDataDirectory(Profile profile) => DesktopDataDirectory(profile) ?? ClaudeDesktopDefaultDataDirectory;
 
     /// <summary>The folders the package may use instead of the one it was given, the one that counts first.</summary>
     public IEnumerable<string> PackagePlaces(Profile profile)
@@ -62,7 +65,7 @@ public sealed record ProfilePaths(string Root, string RoamingAppData, string Hom
         if (ClaudePackageFamily is not { } family) yield break;
         if (profile.IsDefault) yield return WindowsPath.Join(LocalAppData, "Claude-Data", family);
         yield return WindowsPath.Join(LocalAppData, "Packages", family, "LocalCache", "Roaming",
-            WindowsPath.FileName(DesktopDataDirectory(profile) ?? ClaudeDesktopDefaultDataDirectory));
+            WindowsPath.FileName(NamedDesktopDataDirectory(profile)));
     }
 
     /// <summary>All folders the package may have made for an account other than the main one.</summary>

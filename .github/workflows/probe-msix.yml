@@ -80,8 +80,8 @@ jobs:
           $out = "$env:RUNNER_TEMP\probe\plain"
           runas /trustlevel:0x20000 "`"$exe`" --self-test `"$out`""
           $until = (Get-Date).AddSeconds(200)
-          while ((Get-Date) -lt $until -and -not (Select-String "$out\selftest.log" -Pattern 'PASS|FAIL|ERROR' -Quiet -ErrorAction SilentlyContinue)) { Start-Sleep 3 }
-          Get-Content "$out\selftest.log"
+          while ((Get-Date) -lt $until -and -not ((Test-Path "$out\selftest.log") -and (Select-String "$out\selftest.log" -Pattern 'PASS|FAIL|ERROR' -Quiet))) { Start-Sleep 3 }
+          Get-Content "$out\selftest.log"; whoami /groups | Select-String 'Mandatory Label'
           Get-Process claude, Lanes -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3
 
           "=== 2. Lanes with routing on"
@@ -96,8 +96,9 @@ jobs:
           Start-Process 'ms-settings:defaultapps?registeredAppUser=Lanes'; Start-Sleep 10; Picture '3-settings'
           Press (Find '^CLAUDE, Choose' 'Button'); Start-Sleep 4; Picture '3-choose'
           Dump 'SystemSettings|ApplicationFrameHost|OpenWith|PickerHost'
-          Press (Find '^Lanes' 'ListItem|RadioButton|Button$'); Start-Sleep 2; Picture '3-chosen'
-          Press (Find '^(Set default|Always|OK)$' 'Button'); Start-Sleep 4; Picture '3-set'
+          # The question is a window of its own that UI Automation doesn't list, so it is pressed by its place on the screen.
+          [P]::Click(374, 421); Start-Sleep 2; Picture '3-chosen'
+          [P]::Click(614, 502); Start-Sleep 5; Picture '3-set'
           Say 'chosen'
           Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
           Picture '3-lanes'

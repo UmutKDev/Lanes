@@ -109,8 +109,8 @@ sealed partial class AppController
     public void UndoMove(SessionMove move)
     {
         if (Library.Find(move.TargetId) is not { } target) return;
-        var roots = new[] { Paths.ProjectsDirectory(target), WindowsPath.Join(Paths.EffectiveDesktopDataDirectory(target), DesktopSessionHandoff.RecordsFolderName) };
-        foreach (var path in move.RemovablePaths(roots))
+        var records = Paths.DesktopDataPlaces(target).Select(place => WindowsPath.Join(place, DesktopSessionHandoff.RecordsFolderName)).ToList();
+        foreach (var path in move.RemovablePaths([Paths.ProjectsDirectory(target)]).Concat(move.RemovableRecords(records)))
         {
             try
             {

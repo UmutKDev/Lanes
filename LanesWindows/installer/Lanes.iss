@@ -1,5 +1,5 @@
 ; Lanes for Windows installer. Per-user: no administrator rights needed.
-; Built in CI with: iscc /DAppVersion=1.0.0 /DArch=x64 /DSourceDir=..\..\out\win-x64 Lanes.iss
+; Built in CI with: iscc /DAppVersion=<version> /DArch=x64 /DSourceDir=..\..\out\win-x64 Lanes.iss
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"

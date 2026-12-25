@@ -102,7 +102,7 @@ sealed partial class AppController
 
     void LookWhereLinksGo()
     {
-        if (Demo != null) return;
+        if (Demo != null || Installation is not ClaudeInstallation.Standard) return;
         var before = linksReachLanes;
         try { linksReachLanes = Paths.ClaudePackageFamily != null ? ProtocolRegistry.IsChosenForClaudeLinks() : ProtocolRegistry.IsOurs(ProtocolRegistry.Command("claude")); }
         catch (Exception e) { Trace.WriteLine("claude:// owner: " + e.Message); }
@@ -112,6 +112,9 @@ sealed partial class AppController
     }
 
     public void ChooseLanesForLinks() => OpenUrl(ProtocolRegistry.ChoicePage);
+
+    /// <summary>What to do on the page <see cref="ChooseLanesForLinks"/> opens. Windows 10 shows its general page of default apps there.</summary>
+    public static string HowToChooseLanes => L.T(Environment.OSVersion.Version.Build >= 22000 ? "ChooseLanesBody" : "ChooseLanesBody10");
 
     void ReturnClaudeLinks() => ProtocolRegistry.ReturnClaudeLinks(Paths.ClaudePackageFamily != null ? null : Settings.ClaudeLinkCommand,
         Paths.ClaudePackageFamily != null ? null : (Installation as ClaudeInstallation.Standard)?.LauncherPath);
@@ -125,14 +128,18 @@ sealed partial class AppController
 
     void TakeClaudeLinks()
     {
+        // The package can be gone for a moment while it is updated.
+        if (Installation is not ClaudeInstallation.Standard claude) return;
         try
         {
-            if (Paths.ClaudePackageFamily != null)
+            if (claude.PackageFamily != null)
             {
                 ReturnClaudeLinks();
                 ProtocolRegistry.OfferForClaudeLinks(LanesExecutable);
+                return;
             }
-            else if (ProtocolRegistry.TakeClaudeLinks(LanesExecutable) is { } claudeCommand)
+            if (!ProtocolRegistry.IsChosenForClaudeLinks()) ProtocolRegistry.WithdrawOffer();
+            if (ProtocolRegistry.TakeClaudeLinks(LanesExecutable) is { } claudeCommand)
             {
                 Settings.ClaudeLinkCommand = claudeCommand;
                 StoreSettings();
@@ -195,6 +202,7 @@ sealed partial class AppController
     public void SetLinkRouting(bool on)
     {
         Settings.LinkRoutingEnabled = on;
+        HealthChecks.Forget();
         SaveSettings();
     }
 }

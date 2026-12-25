@@ -35,10 +35,12 @@ static class HealthChecks
 
         var routing = controller.Settings.LinkRoutingEnabled;
         var ours = controller.LinksReachLanes;
-        checks.Add(new(!routing || ours, L.S("claude:// bağlantıları", "claude:// links"),
+        var missing = controller.Installation is not ClaudeInstallation.Standard;
+        checks.Add(new(!routing || ours || missing, L.S("claude:// bağlantıları", "claude:// links"),
             !routing ? L.S("Yönlendirme kapalı. Bağlantıları Claude'un kendisi açar.", "Routing is off. Claude itself opens the links.")
+            : missing ? L.S("Claude kurulunca Lanes yönlendirir.", "Lanes routes them once Claude is installed.")
             : ours ? L.S("Lanes yönlendiriyor.", "Lanes routes them.")
-            : controller.LinksNeedChoice ? L.T("ChooseLanesBody")
+            : controller.LinksNeedChoice ? AppController.HowToChooseLanes
             : L.S("Claude bağlantıları geri aldı. Lanes birkaç saniye içinde yeniden alır.", "Claude took the links back. Lanes takes them again in a few seconds."), "link",
             controller.LinksNeedChoice ? (L.T("ChooseLanes"), controller.ChooseLanesForLinks) : null));
 

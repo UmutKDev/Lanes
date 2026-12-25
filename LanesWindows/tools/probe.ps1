@@ -22,7 +22,7 @@ function Show-Dir($path) {
 }
 
 function Show-Dirs($names) {
-  $pkg = Get-ChildItem "$env:LOCALAPPDATA\Packages" -Directory -Filter 'Claude_*' -ErrorAction SilentlyContinue | Select-Object -First 1
+  $pkg = Get-ChildItem "$env:LOCALAPPDATA\Packages" -Directory -ErrorAction SilentlyContinue | Where-Object Name -match '^(AnthropicPBC\.)?Claude_' | Select-Object -First 1
   foreach ($n in $names) {
     Show-Dir "$env:APPDATA\$n"
     if ($pkg) { Show-Dir "$($pkg.FullName)\LocalCache\Roaming\$n" }

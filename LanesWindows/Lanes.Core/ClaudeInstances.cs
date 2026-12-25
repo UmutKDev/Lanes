@@ -45,7 +45,7 @@ public static class ClaudeInstances
             }
             else
             {
-                owner = library.Profiles.FirstOrDefault(p => WindowsPath.Same(paths.DesktopDataDirectory(p) ?? paths.ClaudeDesktopDefaultDataDirectory, dataDir));
+                owner = library.Profiles.FirstOrDefault(p => WindowsPath.Same(paths.NamedDesktopDataDirectory(p), dataDir));
             }
             if (owner != null) result.Add(new RunningInstance(owner.Id, process.Pid, dataDir));
         }

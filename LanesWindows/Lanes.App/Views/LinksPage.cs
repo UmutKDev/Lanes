@@ -59,7 +59,7 @@ sealed class LinksPage(MainWindow window) : Page(window)
             L.S("Tarayıcıdan, Slack'ten ya da e-postadan gelen bağlantı seçtiğin hesapta açılır.", "A link from your browser, Slack or mail opens in the account you choose."),
             on, value => Then(() => Controller.SetLinkRouting(value)), new Glyph("link", 20, "T2")));
         var choose = Controller.LinksNeedChoice
-            ? Ui.InfoBar(Tone.Warn, L.T("ChooseLanesTitle"), L.T("ChooseLanesBody"), Ui.Button(L.T("ChooseLanes"), Controller.ChooseLanesForLinks, ButtonKind.Primary, small: true)) : null;
+            ? Ui.InfoBar(Tone.Warn, L.T("ChooseLanesTitle"), AppController.HowToChooseLanes, Ui.Button(L.T("ChooseLanes"), Controller.ChooseLanesForLinks, ButtonKind.Primary, small: true)) : null;
         return Ui.Stack(24,
             choose != null ? Ui.Stack(8, routing, choose) : on ? routing : Ui.Stack(8, routing, Ui.Hint(L.S("Kuralları şimdiden hazırlayabilirsin. Yönlendirmeyi açınca geçerli olurlar.", "You can prepare the rules now. They apply once routing is on."))),
             RuleList(), Kinds());
@@ -177,6 +177,8 @@ sealed class LinksPage(MainWindow window) : Page(window)
     UIElement Log()
     {
         var entries = Controller.LinkLog.Entries;
+        if (entries.Count == 0 && Controller.LinksNeedChoice)
+            return Ui.Card(Ui.Empty("history", L.T("ChooseLanesTitle"), AppController.HowToChooseLanes, Ui.Button(L.T("ChooseLanes"), Controller.ChooseLanesForLinks)), 0);
         if (entries.Count == 0)
             return Ui.Card(Ui.Empty("history", L.S("Henüz bağlantı gelmedi", "No links yet"),
                 Controller.Settings.LinkRoutingEnabled
