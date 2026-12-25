@@ -108,7 +108,7 @@
     "message": "Sign in again"
   },
   "extensionDescription": {
-    "message": "Switch between Claude accounts in Chrome and Edge with one click. Each account has its own color, and with Lanes installed sessions are kept in the Keychain."
+    "message": "Switch between Claude accounts with one click. Each account has its own color, and sessions stay on your device."
   },
   "extensionName": {
     "message": "Lanes"
@@ -279,7 +279,7 @@
     "message": "Web accounts with the same e-mail take their name and color from Lanes."
   },
   "statusNoLanes": {
-    "message": "No Lanes account list"
+    "message": "Lanes desktop app not connected"
   },
   "statusNoLanesBody": {
     "message": "Install and open Lanes. It shares its account list with the extension so names and colors match."
