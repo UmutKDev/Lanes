@@ -11,8 +11,8 @@ sealed class CommandPalette : Window
 {
     sealed record Entry(string Title, string Detail, Action Run, Profile? Profile = null);
 
-    readonly TextBox query = new() { FontSize = 16, Padding = new Thickness(8), BorderThickness = new Thickness(0) };
-    readonly ListBox results = new() { BorderThickness = new Thickness(0), MaxHeight = 360 };
+    readonly TextBox query = new() { FontSize = 16, Padding = new Thickness(6, 10, 10, 10), BorderThickness = new Thickness(0), Background = Brushes.Transparent };
+    readonly ListBox results = new() { BorderThickness = new Thickness(0), MaxHeight = 400, Padding = new Thickness(0, 4, 0, 6) };
     readonly List<Entry> entries = new();
 
     public CommandPalette(AppController controller, Action<string> showPage)
@@ -42,9 +42,21 @@ sealed class CommandPalette : Window
                  ("timesheet", "Zaman Çizelgesi", "Timesheet"), ("integrations", "Entegrasyonlar", "Integrations"), ("settings", "Ayarlar", "Settings") })
             entries.Add(new(L.S(tr, en), L.S("Lanes sayfası", "Lanes page"), () => showPage(key)));
 
+        results.SetResourceReference(ItemsControl.ItemContainerStyleProperty, "PlainListItem");
+        var search = new DockPanel { Margin = new Thickness(14, 6, 8, 0) };
+        var icon = Ui.Icon(Ui.IconSearch, 15, "Subtle");
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(icon, Dock.Left);
+        search.Children.Add(icon);
+        search.Children.Add(query);
+        var divider = new Border { Height = 1, Margin = new Thickness(0, 6, 0, 0) };
+        divider.SetResourceReference(Border.BackgroundProperty, "CardBorder");
+        var top = new StackPanel();
+        top.Children.Add(search);
+        top.Children.Add(divider);
         var root = new DockPanel();
-        DockPanel.SetDock(query, Dock.Top);
-        root.Children.Add(query);
+        DockPanel.SetDock(top, Dock.Top);
+        root.Children.Add(top);
         root.Children.Add(results);
         Content = root;
 

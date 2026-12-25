@@ -84,7 +84,7 @@ sealed partial class MainWindow : Window
         controller.Changed += Rebuild;
         Theme.Changed += Rebuild;
         Closed += (_, _) => { controller.Changed -= Rebuild; Theme.Changed -= Rebuild; };
-        sidebar.SelectedIndex = 0;
+        Rebuild();
     }
 
     void BuildSidebarItems()
