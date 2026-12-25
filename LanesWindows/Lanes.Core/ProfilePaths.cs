@@ -42,7 +42,10 @@ public sealed record ProfilePaths(string Root, string RoamingAppData, string Hom
     public string EffectiveClaudeCodeConfigDirectory(Profile profile) =>
         ClaudeCodeConfigDirectory(profile) ?? ClaudeCodeDefaultConfigDirectory;
 
-    public string IconFile(Profile profile) => WindowsPath.Join(IconsDirectory, $"{profile.Id}-{profile.Color.ToString().ToLowerInvariant()}-{IconNameSafe(profile.Monogram)}.ico");
+    /// <summary>Raised when the drawing changes, so that windows get a new file instead of the old picture.</summary>
+    const int IconDesign = 2;
+
+    public string IconFile(Profile profile) => WindowsPath.Join(IconsDirectory, $"{profile.Id}-{profile.Color.ToString().ToLowerInvariant()}-{IconNameSafe(profile.Monogram)}-{IconDesign}.ico");
 
     static string IconNameSafe(string monogram) =>
         string.Concat(monogram.Select(c => char.IsLetterOrDigit(c) ? c.ToString() : ((int)c).ToString("x")));

@@ -39,9 +39,9 @@ public partial class App : Application
             return;
         }
 
+        Theme.LoadFonts();
         if (e.Args.Contains("--preview"))
         {
-            ShutdownMode = ShutdownMode.OnExplicitShutdown;
             _ = Preview.Run(e.Args).ContinueWith(t => Dispatcher.Invoke(() => Shutdown(t.Result)));
             return;
         }
@@ -66,17 +66,19 @@ public partial class App : Application
         }
 
         controller = new AppController(ProfilePaths.Standard());
-        Theme.Apply(controller.Settings.Theme);
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, ev) =>
         {
-            if (ev.Category == Microsoft.Win32.UserPreferenceCategory.General && controller?.Settings.Theme == AppTheme.System)
-                Dispatcher.BeginInvoke(() => Theme.Apply(AppTheme.System));
+            // Light or dark, transparency and contrast themes all arrive here, some of them twice.
+            if (ev.Category is Microsoft.Win32.UserPreferenceCategory.General or Microsoft.Win32.UserPreferenceCategory.Accessibility or Microsoft.Win32.UserPreferenceCategory.Color)
+                Dispatcher.BeginInvoke(() => { if (controller != null) Theme.Apply(controller.Settings.Theme); });
         };
         controller.Notify += (title, body, _) => tray?.ShowNotification(title, body);
         controller.ShowPage += ShowWindow;
         controller.ShowPalette += ShowPalette;
         controller.Changed += ApplyShortcutsIfChanged;
         controller.Start();
+        Theme.Apply(controller.Settings.Theme);
+        Theme.LoadTextMenu();
         tray = new TrayIcon(controller, () => ShowWindow(null), Quit);
         hotkeys = new Hotkeys(controller.Fire);
         ApplyShortcutsIfChanged();

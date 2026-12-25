@@ -98,15 +98,17 @@ static class SelfTest
     {
         var ok = true;
         Theme.Apply(AppTheme.Light);
-        var window = new MainWindow(controller) { Width = 1040, Height = 720 };
+        if (Theme.FontProblems() is { Count: > 0 } problems) { ok = false; log("Fonts: " + string.Join("; ", problems)); }
+        var window = new MainWindow(controller) { Width = 1120, Height = 740 };
         window.Show();
-        foreach (var key in new[] { "overview", "sessions", "links", "scenes", "timesheet", "integrations", "health", "settings", "privacy" })
+        foreach (var key in MainWindow.PageKeys.Append("account:" + controller.Library.Profiles.Last().Id))
         {
             try
             {
                 window.ShowPage(key);
                 await Task.Delay(400);
-                Render(window, Path.Combine(outDir, $"page-{key}.png"));
+                Preview.Save(window, Path.Combine(outDir, $"page-{key.Split(':')[0]}.png"));
+                if (key is "overview" or "settings") await ScreenOf(window, Path.Combine(outDir, $"screen-{key}.png"));
                 log($"Page {key}: ok");
             }
             catch (Exception e) { ok = false; log($"Page {key}: {e}"); }
@@ -119,7 +121,8 @@ static class SelfTest
             {
                 window.ShowPage(key);
                 await Task.Delay(400);
-                Render(window, Path.Combine(outDir, $"page-{key}-dark.png"));
+                Preview.Save(window, Path.Combine(outDir, $"page-{key}-dark.png"));
+                if (key == "overview") await ScreenOf(window, Path.Combine(outDir, "screen-overview-dark.png"));
                 log($"Page {key} dark: ok");
             }
             catch (Exception e) { ok = false; log($"Page {key} dark: {e}"); }
@@ -130,7 +133,8 @@ static class SelfTest
         {
             ("palette", () => new CommandPalette(controller, _ => { })),
             ("tour", () => new TourWindow(controller)),
-            ("editor", () => new AccountEditor(controller.Library.Profiles.Last().Clone(), isNew: false)),
+            ("add", () => new AddAccountDialog(controller)),
+            ("single", () => new SingleWindow(controller)),
         })
         {
             try
@@ -138,28 +142,14 @@ static class SelfTest
                 var w = make();
                 w.Show();
                 await Task.Delay(400);
-                Render(w, Path.Combine(outDir, $"window-{name}.png"));
+                Preview.Save(w, Path.Combine(outDir, $"window-{name}.png"));
+                await ScreenOf(w, Path.Combine(outDir, $"screen-{name}.png"));
                 w.Close();
                 log($"Window {name}: ok");
             }
             catch (Exception e) { ok = false; log($"Window {name}: {e}"); }
         }
         return ok;
-    }
-
-    static void Render(System.Windows.Window window, string file)
-    {
-        window.UpdateLayout();
-        var element = (System.Windows.FrameworkElement)window.Content;
-        var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(Math.Max(1, (int)element.ActualWidth), Math.Max(1, (int)element.ActualHeight), 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
-        var background = new System.Windows.Media.DrawingVisual();
-        using (var dc = background.RenderOpen()) dc.DrawRectangle(Ui.Res("WindowBackground"), null, new System.Windows.Rect(0, 0, element.ActualWidth, element.ActualHeight));
-        bitmap.Render(background);
-        bitmap.Render(element);
-        var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
-        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
-        using var stream = File.Create(file);
-        encoder.Save(stream);
     }
 
     static List<IntPtr> WindowsOf(AppController controller, Profile profile) =>
@@ -169,6 +159,23 @@ static class SelfTest
     {
         var end = DateTime.Now + timeout;
         while (!condition() && DateTime.Now < end) await Task.Delay(1000);
+    }
+
+    /// <summary>The window as it really looks on the screen, with its frame, its title bar buttons and its text at the screen's own scale.</summary>
+    static async Task ScreenOf(System.Windows.Window window, string file)
+    {
+        window.Topmost = true;
+        window.Left = window.Top = 0;
+        window.Activate();
+        await Task.Delay(500);
+        var screen = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
+        var from = window.PointToScreen(new System.Windows.Point(0, 0));
+        var to = window.PointToScreen(new System.Windows.Point(window.ActualWidth, window.ActualHeight));
+        var area = System.Drawing.Rectangle.Intersect(screen, System.Drawing.Rectangle.FromLTRB((int)from.X - 8, (int)from.Y - 8, (int)to.X + 8, (int)to.Y + 8));
+        using var bitmap = new System.Drawing.Bitmap(area.Width, area.Height);
+        using (var g = System.Drawing.Graphics.FromImage(bitmap)) g.CopyFromScreen(area.Location, System.Drawing.Point.Empty, area.Size);
+        bitmap.Save(file, System.Drawing.Imaging.ImageFormat.Png);
+        window.Topmost = false;
     }
 
     static void Screenshot(string outDir)

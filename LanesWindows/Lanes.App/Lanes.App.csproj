@@ -27,5 +27,7 @@
   </ItemGroup>
   <ItemGroup>
     <Resource Include="Assets\Lanes.ico" />
+    <Resource Include="Assets\Fonts\*.ttf" />
+    <Resource Include="Assets\Licenses\*.txt" />
   </ItemGroup>
 </Project>

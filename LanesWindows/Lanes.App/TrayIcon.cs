@@ -1,3 +1,5 @@
+using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
 using Lanes.App.Platform;
 using Lanes.Core;
 using Forms = System.Windows.Forms;
@@ -11,6 +13,7 @@ sealed class TrayIcon : IDisposable
     readonly Forms.NotifyIcon icon;
     readonly Action showWindow;
     readonly Action quit;
+    Menu? open;
 
     public TrayIcon(AppController controller, Action showWindow, Action quit)
     {
@@ -23,12 +26,13 @@ sealed class TrayIcon : IDisposable
             Icon = new System.Drawing.Icon(stream, Forms.SystemInformation.SmallIconSize),
             Text = "Lanes",
             Visible = true,
-            ContextMenuStrip = new Forms.ContextMenuStrip(),
         };
-        icon.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) showWindow(); };
-        icon.ContextMenuStrip.Opening += (_, _) => Rebuild();
+        icon.MouseUp += (_, e) =>
+        {
+            if (e.Button == Forms.MouseButtons.Left) showWindow();
+            else if (e.Button == Forms.MouseButtons.Right) ShowMenu();
+        };
         controller.Changed += UpdateTip;
-        Rebuild();
         UpdateTip();
     }
 
@@ -38,49 +42,41 @@ sealed class TrayIcon : IDisposable
         icon.Text = text.Length > 63 ? text[..63] : text;
     }
 
-    void Rebuild()
+    void ShowMenu()
     {
-        var menu = icon.ContextMenuStrip!;
-        foreach (var item in menu.Items.OfType<Forms.ToolStripItem>().ToList()) { menu.Items.Remove(item); item.Dispose(); }
-        foreach (var profile in controller.Library.ActiveProfiles)
+        if (open != null) open.IsOpen = false;
+        open = MakeMenu(controller, showWindow, quit);
+        Menu.ShowAtPointer(open);
+        // Only a menu in the foreground closes when the user clicks somewhere else.
+        if (System.Windows.PresentationSource.FromVisual(open) is HwndSource source) Native.SetForegroundWindow(source.Handle);
+    }
+
+    public static Menu MakeMenu(AppController controller, Action showWindow, Action quit)
+    {
+        var menu = new Menu();
+        foreach (var account in controller.Library.ActiveProfiles)
         {
-            var running = controller.IsRunning(profile);
-            var item = new Forms.ToolStripMenuItem(profile.Name, IconFactory.Draw(profile.Color, profile.Monogram, 16), (_, _) => controller.Open(profile))
-            {
-                Font = running ? new System.Drawing.Font(menu.Font, System.Drawing.FontStyle.Bold) : menu.Font,
-                ShortcutKeyDisplayString = running ? L.T("Running") : "",
-                ToolTipText = profile.Email,
-            };
-            menu.Items.Add(item);
+            var resting = account.IsResting(DateTimeOffset.Now) && account.LimitedUntil != null;
+            var state = resting ? L.S($"bitiş {Format.Until(account.LimitedUntil!.Value)}", $"until {Format.Until(account.LimitedUntil!.Value)}")
+                : controller.IsRunning(account) ? L.T("Running") : "";
+            menu.Account(account, () => controller.Open(account), state, filled: controller.IsRunning(account));
         }
+        menu.Line();
+        menu.Sub("Claude Code", code =>
+        {
+            foreach (var account in controller.Library.ActiveProfiles) code.Account(account, () => controller.OpenClaudeCode(account));
+        }, "terminal");
         if (controller.Library.Scenes.Count > 0)
-        {
-            var scenes = new Forms.ToolStripMenuItem(L.S("Sahneler", "Scenes"));
-            foreach (var scene in controller.Library.Scenes) scenes.DropDownItems.Add(scene.Name, null, (_, _) => controller.OpenScene(scene));
-            menu.Items.Add(scenes);
-        }
-        var code = new Forms.ToolStripMenuItem("Claude Code");
-        foreach (var profile in controller.Library.ActiveProfiles)
-            code.DropDownItems.Add(profile.Name, IconFactory.Draw(profile.Color, profile.Monogram, 16), (_, _) => controller.OpenClaudeCode(profile));
-        menu.Items.Add(code);
-        var limit = new Forms.ToolStripMenuItem(L.S("Limite Takıldı", "Hit the Limit"));
-        foreach (var profile in controller.Library.ActiveProfiles.Where(p => !p.IsDefault))
-        {
-            var item = new Forms.ToolStripMenuItem(profile.Name) { Checked = profile.IsResting(DateTimeOffset.Now) };
-            foreach (var hours in LimitWatch.PresetHours)
-                item.DropDownItems.Add(L.S($"{hours} saat dinlensin", $"Rest for {hours} h"), null, (_, _) => controller.Rest(profile, hours));
-            if (item.Checked) item.DropDownItems.Add(L.S("Dinlenmeyi bitir", "End the rest"), null, (_, _) => controller.Rest(profile, null));
-            limit.DropDownItems.Add(item);
-        }
-        if (limit.DropDownItems.Count > 0) menu.Items.Add(limit);
-        menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add(L.S("Komut Paleti…", "Command Palette…"), null, (_, _) => controller.Fire(ShortcutTarget.Palette));
-        menu.Items.Add(L.T("ShowLanes"), null, (_, _) => showWindow());
-        var startup = new Forms.ToolStripMenuItem(L.T("StartWithWindows")) { Checked = controller.Settings.StartsWithWindows };
-        startup.Click += (_, _) => { controller.Settings.StartsWithWindows = !controller.Settings.StartsWithWindows; controller.SaveSettings(); };
-        menu.Items.Add(startup);
-        menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add(L.T("Quit"), null, (_, _) => quit());
+            menu.Sub(L.S("Sahneler", "Scenes"), scenes =>
+            {
+                foreach (var scene in controller.Library.Scenes) scenes.Item(scene.Name, () => controller.OpenScene(scene));
+            }, "scenes");
+        menu.Line();
+        menu.Item(L.T("ShowLanes"), showWindow, "window");
+        menu.Item(L.S("Ara ya da aç…", "Search or open…"), () => controller.Fire(ShortcutTarget.Palette), "search", keys: controller.Settings.Shortcuts.For(ShortcutTarget.Palette)?.ToString());
+        menu.Line();
+        menu.Item(L.T("Quit"), quit, "exit");
+        return menu;
     }
 
     /// <summary>A Windows notification from Lanes' icon.</summary>

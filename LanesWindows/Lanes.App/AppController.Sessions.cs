@@ -25,7 +25,7 @@ sealed partial class AppController
     }
 
     public void ResumeSession(SessionRow row) =>
-        OpenClaudeCode(row.Profile, row.ProjectPath, ["--resume", row.Session.Id]);
+        OpenClaudeCode(row.Profile, row.ProjectPath, ["--resume", row.Session.Id], allowStandIn: false);
 
     /// <summary>
     /// Copies a session to another account: the transcript, and the Code tab
@@ -59,7 +59,7 @@ sealed partial class AppController
         }
         Moves.Add(new SessionMove(Guid.NewGuid().ToString(), DateTimeOffset.Now, row.Profile.Id, target.Id, row.Session.ProjectFolderName, row.Title, addedToCodeTab, created));
         try { Json.WriteAtomic(DataFile("session-moves.json"), Moves); } catch (IOException) { }
-        if (continueInTerminal) OpenClaudeCode(target, row.ProjectPath, SessionHandoff.ResumeArguments(row.Session.Id));
+        if (continueInTerminal) OpenClaudeCode(target, row.ProjectPath, SessionHandoff.ResumeArguments(row.Session.Id), allowStandIn: false);
         if (addedToCodeTab && IsRunning(target))
             Notify?.Invoke(target.Name, L.S("Oturum Code sekmesine eklendi. Görmek için bu hesabın Claude'unu yeniden başlat.",
                 "The session was added to the Code tab. Restart this account's Claude to see it."), null);

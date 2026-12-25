@@ -7,7 +7,7 @@ namespace Lanes.App;
 
 /// <summary>
 /// <c>Lanes.exe --preview &lt;folder&gt; [--lang en] [--only overview,settings] [--theme dark] [--size 1120x740] [--scale 2]</c>:
-/// draws every page and window with made-up accounts to PNG files. It reads
+/// draws every page and window with made-up accounts to PNG files. --only takes names from <see cref="Shots"/>, also as "account*". It reads
 /// and changes nothing of the user's; the data lives in a temporary folder.
 /// </summary>
 static class Preview
@@ -21,7 +21,9 @@ static class Preview
         public HashSet<string> Folders { get; } = new(StringComparer.OrdinalIgnoreCase);
     }
 
-    sealed record Shot(string Name, Func<AppController, Window> Make, Action<Window>? Prepare = null);
+    /// <param name="Prepare">Brings the window to what the picture should show, such as a page or an open menu.</param>
+    /// <param name="Empty">Uses the pretend computer that has only the main account.</param>
+    sealed record Shot(string Name, Func<AppController, Window> Make, Action<Window>? Prepare = null, bool Empty = false);
 
     static string? Option(string[] args, string name)
     {
@@ -41,27 +43,33 @@ static class Preview
         var scale = double.Parse(Option(args, "--scale") ?? "2", System.Globalization.CultureInfo.InvariantCulture);
         var root = Path.Combine(Path.GetTempPath(), "lanes-preview-" + Environment.ProcessId);
         var failures = 0;
+        Theme.Pictures = true;
         try
         {
+            if (Theme.FontProblems() is { Count: > 0 } problems) { failures++; Log("Fonts: " + string.Join("; ", problems)); }
             var full = DemoController(Path.Combine(root, "full"), Option(args, "--lang") ?? "tr", empty: false);
             var empty = DemoController(Path.Combine(root, "empty"), Option(args, "--lang") ?? "tr", empty: true);
             foreach (var theme in themes)
             {
                 Theme.Apply(theme);
-                foreach (var shot in Shots(size[0], size[1]))
+                foreach (var shot in Shots(full, size[0], size[1]))
                 {
-                    if (only != null && !only.Contains(shot.Name)) continue;
+                    if (only != null && !only.Any(o => o == shot.Name || o.EndsWith('*') && shot.Name.StartsWith(o[..^1], StringComparison.Ordinal))) continue;
                     try
                     {
-                        var window = shot.Make(shot.Name.StartsWith("empty", StringComparison.Ordinal) ? empty : full);
+                        var window = shot.Make(shot.Empty ? empty : full);
                         window.ShowActivated = false;
                         window.WindowStartupLocation = WindowStartupLocation.Manual;
                         window.Left = window.Top = 0;
                         window.Show();
-                        shot.Prepare?.Invoke(window);
-                        await Task.Delay(150);
+                        await Task.Delay(60);
+                        // A dialog runs until it is closed, so what opens it must not be waited for.
+                        if (shot.Prepare != null) _ = window.Dispatcher.BeginInvoke(() => shot.Prepare(window));
+                        await Task.Delay(250);
                         Save(window, Path.Combine(outDir, $"{shot.Name}-{theme.ToString().ToLowerInvariant()}.png"), scale);
+                        foreach (var over in window.OwnedWindows.Cast<Window>().ToList()) over.Close();
                         window.Close();
+                        await Task.Delay(30);
                         Log($"{shot.Name} {theme}: ok");
                     }
                     catch (Exception e) { failures++; Log($"{shot.Name} {theme}: {e}"); }
@@ -74,21 +82,38 @@ static class Preview
         return failures == 0 ? 0 : 1;
     }
 
-    static IEnumerable<Shot> Shots(double width, double height)
+    static IEnumerable<Shot> Shots(AppController full, double width, double height)
     {
         MainWindow Main(AppController c) => new(c) { Width = width, Height = height };
-        foreach (var page in MainWindow.PageKeys)
-            yield return new(page, Main, w => ((MainWindow)w).ShowPage(page));
-        foreach (var page in new[] { "overview", "sessions", "links", "scenes", "timesheet" })
-            yield return new("empty-" + page, Main, w => ((MainWindow)w).ShowPage(page));
+        Shot PageShot(string name, string page, bool empty = false) => new(name, Main, w => ((MainWindow)w).ShowPage(page), empty);
+        var work = full.Library.Profiles[1];
+        foreach (var page in MainWindow.PageKeys) yield return PageShot(page, page);
+        foreach (var part in new[] { "general", "folders", "identity", "data" }) yield return PageShot("account-" + part, $"account:{work.Id}:{part}");
+        yield return PageShot("account-main", "account:" + full.Library.DefaultProfile!.Id);
+        yield return PageShot("archive", "archive");
+        foreach (var page in new[] { "overview", "sessions", "links", "scenes", "timesheet" }) yield return PageShot("empty-" + page, page, empty: true);
+        yield return new("add", Main, w => ((MainWindow)w).AddAccount());
+        yield return new("menu", Main, w => Menu.Show(((MainWindow)w).AccountMenu(work, fromList: true), (FrameworkElement)w.Content, atPointer: true));
+        yield return PageShot("links-log", "links:log");
+        yield return PageShot("settings-shortcuts", "settings:shortcuts");
+        yield return PageShot("settings-updates", "settings:updates");
+        yield return new("scene-edit", Main, w => { ((MainWindow)w).ShowPage("scenes"); new SceneDialog(full, full.Library.Scenes[0]).Ask(w); });
+        yield return new("scene-new", Main, w => { ((MainWindow)w).ShowPage("scenes"); new SceneDialog(full, null).Ask(w); });
+        yield return new("rule-edit", Main, w => { ((MainWindow)w).ShowPage("links"); new LinkRuleDialog(full, full.Settings.LinkRules.Rules[0]).Ask(w); });
+        yield return new("rule-new", Main, w => { ((MainWindow)w).ShowPage("links"); new LinkRuleDialog(full, null).Ask(w); });
+        yield return new("delete", Main, w => ((MainWindow)w).DeleteAccount(full.Library.Profiles[3]));
+        yield return new("tray", Main, w => Menu.Show(TrayIcon.MakeMenu(full, () => { }, () => { }), (FrameworkElement)w.Content, atPointer: true));
         yield return new("palette", c => new CommandPalette(c, _ => { }));
-        yield return new("tour", c => new TourWindow(c));
-        yield return new("editor-new", c => new AccountEditor(Profile.Create(L.T("NewAccountName"), ProfileColor.Teal), isNew: true));
-        yield return new("editor", c => new AccountEditor(c.Library.Profiles[1].Clone(), isNew: false));
+        yield return new("palette-search", c => new CommandPalette(c, _ => { }, L.S("müş", "cli")));
+        yield return new("palette-none", c => new CommandPalette(c, _ => { }, "qqq"));
+        for (var step = 0; step < TourWindow.Steps; step++) { var at = step; yield return new($"tour-{at + 1}", c => new TourWindow(c, at)); }
         yield return new("single", c => new SingleWindow(c) { Width = width, Height = height });
     }
 
-    /// <summary>Paints the window's content, with the window's own background behind it, at the given scale.</summary>
+    /// <summary>
+    /// Paints the window's content over the window's own background, then the
+    /// dialogs, menus and lists that are open over it, at the given scale.
+    /// </summary>
     public static void Save(Window window, string file, double scale = 2)
     {
         window.UpdateLayout();
@@ -97,10 +122,31 @@ static class Preview
         var width = element.ActualWidth + margin.Left + margin.Right;
         var height = element.ActualHeight + margin.Top + margin.Bottom;
         var bitmap = new RenderTargetBitmap(Math.Max(1, (int)Math.Ceiling(width * scale)), Math.Max(1, (int)Math.Ceiling(height * scale)), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
-        var background = new DrawingVisual();
-        using (var dc = background.RenderOpen()) dc.DrawRectangle(Ui.Res("WindowBackground"), null, new Rect(0, 0, width, height));
-        bitmap.Render(background);
+        void Fill(string key, Rect rect)
+        {
+            var ground = new DrawingVisual();
+            using (var dc = ground.RenderOpen()) dc.DrawRectangle(Ui.Res(key), null, rect);
+            bitmap.Render(ground);
+        }
+        Fill(window is MainWindow or SingleWindow or TourWindow ? "WindowBackground" : "Pop", new Rect(0, 0, width, height));
         bitmap.Render(element);
+
+        var origin = element.PointToScreen(new Point(0, 0));
+        void Over(FrameworkElement top, bool solid)
+        {
+            var at = top.PointToScreen(new Point(0, 0)) - origin;
+            var dpi = VisualTreeHelper.GetDpi(top);
+            var rect = new Rect(at.X / dpi.DpiScaleX, at.Y / dpi.DpiScaleY, top.ActualWidth, top.ActualHeight);
+            if (solid) Fill("Pop", rect);
+            var picture = new DrawingVisual();
+            using (var dc = picture.RenderOpen())
+                dc.DrawRectangle(new VisualBrush(top) { Stretch = Stretch.None, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, top.ActualWidth, top.ActualHeight) }, null, rect);
+            bitmap.Render(picture);
+        }
+        foreach (Window dialog in window.OwnedWindows) if (dialog.Content is FrameworkElement content) Over(content, solid: true);
+        foreach (var popup in PresentationSource.CurrentSources.OfType<System.Windows.Interop.HwndSource>().Select(s => s.RootVisual).OfType<FrameworkElement>().Where(r => r.GetType().Name == "PopupRoot" && r.IsVisible))
+            Over(popup, solid: false);
+
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
         using var stream = File.Create(file);
@@ -116,7 +162,7 @@ static class Preview
         var demo = new DemoState();
         var library = new ProfileLibrary();
         var main = Profile.Create(tr ? "Ana hesap" : "Main account", ProfileColor.Blue, isDefault: true);
-        main.Email = "umut@example.com";
+        main.Email = "deniz@example.com";
         library.Add(main);
         if (!empty) Fill(paths, settings, demo, library, main, tr);
         settings.Save(paths);
@@ -126,27 +172,43 @@ static class Preview
         return controller;
     }
 
+    static void WriteText(string file, string text)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, text);
+    }
+
     static void Fill(ProfilePaths paths, LanesSettings settings, DemoState demo, ProfileLibrary library, Profile main, bool tr)
     {
         var now = DateTime.Now;
         var work = Profile.Create(tr ? "İş" : "Work", ProfileColor.Orange);
-        work.Email = "umut@sirket.example";
+        work.Email = "deniz@norda.example";
         work.DailyLimitMinutes = 360;
         work.IdleQuitMinutes = 120;
         work.DefaultProjectFolder = @"C:\Projeler\odeme-servisi";
-        work.LinkedFolders = [@"C:\Projeler\odeme-servisi", @"C:\Projeler\yonetim-paneli"];
-        work.ExpectedEmailDomains = ["sirket.example"];
+        work.AllowedFolders = [@"C:\Projeler\odeme-servisi", @"C:\Projeler\yonetim-paneli"];
+        work.AccountClass = "employer";
+        work.Note = tr ? "Norda, e-ticaret ekibi" : "Norda, e-commerce team";
+        work.ExpectedEmailDomains = ["norda.example"];
         var client = Profile.Create(tr ? "Müşteri" : "Client", ProfileColor.Green);
-        client.Email = "ekip@musteri.example";
+        client.Email = "deniz@kavak.example";
         client.Note = tr ? "Yalnız müşteri işleri" : "Client work only";
-        client.AllowedFolders = [@"C:\Projeler\musteri"];
+        client.AllowedFolders = [@"C:\Projeler\kavak"];
+        client.AccountClass = "client";
         var home = Profile.Create(tr ? "Kişisel" : "Personal", ProfileColor.Purple);
-        home.Email = "umut@ev.example";
+        home.Email = "deniz.ozel@example.com";
         home.LimitedUntil = LimitWatch.Until(3, DateTimeOffset.Now);
         home.HidesFromTaskbar = true;
         var old = Profile.Create(tr ? "Eski proje" : "Old project", ProfileColor.Gray);
         old.IsArchived = true;
         foreach (var p in new[] { work, client, home, old }) library.Add(p);
+
+        // Who is signed in: the same files the real apps write.
+        foreach (var p in new[] { main, work, client })
+        {
+            WriteText(paths.ClaudeCodeAccountFile(p), new System.Text.Json.Nodes.JsonObject { ["oauthAccount"] = new System.Text.Json.Nodes.JsonObject { ["emailAddress"] = p.Email, ["accountUuid"] = p.Id } }.ToJsonString());
+            WriteText(paths.DesktopConfigFile(p), new System.Text.Json.Nodes.JsonObject { ["lastKnownAccountUuid"] = p.Id }.ToJsonString());
+        }
 
         demo.Running.Add(new(main.Id, 4120, null));
         demo.Running.Add(new(work.Id, 7344, null));
@@ -170,12 +232,12 @@ static class Preview
         [
             (@"C:\Projeler\odeme-servisi", tr ? ["İade akışına yeniden deneme ekle", "Webhook imzasını doğrula", "Kur çevriminde yuvarlama hatası"] : ["Add retries to the refund flow", "Verify webhook signatures", "Rounding bug in currency conversion"]),
             (@"C:\Projeler\yonetim-paneli", tr ? ["Kullanıcı tablosunu sayfala", "Koyu tema renkleri"] : ["Paginate the users table", "Dark theme colours"]),
-            (@"C:\Projeler\musteri\katalog", tr ? ["Ürün aramasını hızlandır", "Görselleri WebP'ye çevir"] : ["Speed up product search", "Convert images to WebP"]),
+            (@"C:\Projeler\kavak\katalog", tr ? ["Ürün aramasını hızlandır", "Görselleri WebP'ye çevir"] : ["Speed up product search", "Convert images to WebP"]),
             (@"C:\Projeler\blog", tr ? ["RSS beslemesi", "Yazı şablonunu sadeleştir"] : ["RSS feed", "Simplify the post template"]),
         ];
         foreach (var (folder, _) in projects)
             for (var p = folder; p.Length > 3; p = p[..Math.Max(2, p.LastIndexOf('\\'))]) demo.Folders.Add(p);
-        demo.Folders.Add(@"C:\Users\umut\notlar");
+        demo.Folders.Add(@"C:\Users\demo\notlar");
 
         (Profile Who, int Project)[] owners = [(work, 0), (work, 1), (client, 2), (main, 3)];
         var minutesAgo = new[] { 6, 48, 95, 60 * 5, 60 * 21, 60 * 26, 60 * 47, 60 * 72, 60 * 98 };

@@ -113,9 +113,16 @@ sealed partial class AppController
     /// <summary>The account hit its Claude limit: it rests for a while and its links go to a stand-in.</summary>
     public void Rest(Profile profile, int? hours)
     {
-        profile.LimitedUntil = hours is { } h ? LimitWatch.Until(h, DateTimeOffset.Now) : null;
-        Update(profile);
+        Edit(profile.Id, p => p.LimitedUntil = hours is { } h ? LimitWatch.Until(h, DateTimeOffset.Now) : null);
     }
+
+    /// <summary>Seconds the account's Claude was in front today, up to now.</summary>
+    public double FrontToday(Profile profile) =>
+        FrontTime.Seconds(profile.Id, DateTime.Now) + UnsavedFrontToday().GetValueOrDefault(profile.Id);
+
+    /// <summary>The same for each day of the week that starts on <paramref name="monday"/>.</summary>
+    public double[] FrontWeek(Profile profile, DateTime monday) =>
+        Enumerable.Range(0, 7).Select(i => monday.AddDays(i)).Select(day => day == DateTime.Today ? FrontToday(profile) : FrontTime.Seconds(profile.Id, day)).ToArray();
 
     // MARK: Scenes
 

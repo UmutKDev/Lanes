@@ -1,365 +1,237 @@
-using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
+using System.Windows.Input;
+using System.Windows.Threading;
 using Lanes.Core;
 
 namespace Lanes.App;
 
-/// <summary>Lanes' main window: a sidebar of pages, the first being the account list.</summary>
-sealed partial class MainWindow : Window
+/// <summary>
+/// Lanes' main window: the sidebar at the left and one page beside it. Pages
+/// are made when they are first shown and keep their state, such as a filter.
+/// </summary>
+sealed class MainWindow : Window
 {
-    readonly AppController controller;
-    readonly StackPanel list = new();
-    readonly StackPanel notices = new();
-    readonly ListBox sidebar = new() { Padding = new Thickness(8, 4, 8, 4) };
-    readonly ContentControl page = new();
-    string current = "overview";
+    public AppController Controller { get; }
 
-    static readonly (string Key, string Icon, string Tr, string En)[] Pages =
-    [
-        ("overview", Ui.IconHome, "Hesaplar", "Accounts"),
-        ("sessions", Ui.IconHistory, "Oturumlar", "Sessions"),
-        ("links", Ui.IconLink, "Bağlantılar", "Links"),
-        ("scenes", Ui.IconScenes, "Sahneler", "Scenes"),
-        ("timesheet", Ui.IconClock, "Zaman Çizelgesi", "Timesheet"),
-        ("integrations", Ui.IconPlug, "Entegrasyonlar", "Integrations"),
-        ("health", Ui.IconHealth, "Sistem Durumu", "Health"),
-        ("settings", Ui.IconSettings, "Ayarlar", "Settings"),
-        ("privacy", Ui.IconShield, "Gizlilik", "Privacy"),
-    ];
+    /// <summary>The page in front: one of <see cref="PageKeys"/>, "archive" or "account:&lt;id&gt;".</summary>
+    public string PageKey { get; private set; } = "overview";
 
-    public static IEnumerable<string> PageKeys => Pages.Select(p => p.Key);
+    /// <summary>The pages a lanes://show address can open. Accounts have pages too, as "account:&lt;id&gt;".</summary>
+    public static readonly string[] PageKeys = ["overview", "sessions", "timesheet", "scenes", "links", "integrations", "health", "privacy", "settings"];
+
+    readonly Dictionary<string, Page> pages = new();
+    readonly Sidebar sidebar;
+    readonly ColumnDefinition sidebarColumn = new() { Width = new GridLength(Sidebar.Wide) };
+    readonly Border layer = new() { CornerRadius = new CornerRadius(8, 0, 0, 0), BorderThickness = new Thickness(1, 1, 0, 0) };
+    readonly Stack<string> history = new();
 
     public MainWindow(AppController controller)
     {
-        this.controller = controller;
+        Controller = controller;
         Title = "Lanes";
-        Width = 1040;
-        Height = 700;
-        MinWidth = 760;
-        MinHeight = 480;
+        Width = 1120;
+        Height = 740;
+        MinWidth = 500;
+        MinHeight = 420;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Theme.Prepare(this);
-        Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/Assets/Lanes.ico"));
+        Theme.Prepare(this, WindowKind.Main);
 
-        BuildSidebarItems();
-        sidebar.SelectionChanged += (_, _) => { if (sidebar.SelectedItem is ListBoxItem { Tag: string key }) { current = key; Rebuild(); } };
-
-        var side = new DockPanel { Width = 236 };
-        side.SetResourceReference(Panel.BackgroundProperty, "SidebarBackground");
-        var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(20, 18, 20, 16) };
-        brand.Children.Add(new Image { Source = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/Assets/Lanes.ico")), Width = 24, Height = 24, Margin = new Thickness(0, 0, 10, 0) });
-        var brandText = Ui.Text("Lanes", 16, FontWeights.SemiBold);
-        brandText.VerticalAlignment = VerticalAlignment.Center;
-        brand.Children.Add(brandText);
-        DockPanel.SetDock(brand, Dock.Top);
-        side.Children.Add(brand);
-        var palette = new Button { Margin = new Thickness(16, 8, 16, 16), HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(10, 6, 10, 6) };
-        var paletteRow = new DockPanel { HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 180 };
-        var keys = Ui.Secondary("Ctrl+Alt+Space", 11);
-        keys.VerticalAlignment = VerticalAlignment.Center;
-        DockPanel.SetDock(keys, Dock.Right);
-        paletteRow.Children.Add(keys);
-        var searchIcon = Ui.Icon(Ui.IconSearch, 12, "Subtle");
-        searchIcon.Margin = new Thickness(0, 0, 8, 0);
-        DockPanel.SetDock(searchIcon, Dock.Left);
-        paletteRow.Children.Add(searchIcon);
-        paletteRow.Children.Add(Ui.Secondary(L.S("Ara ya da aç", "Search or open"), 12));
-        palette.Content = paletteRow;
-        palette.Click += (_, _) => controller.Fire(ShortcutTarget.Palette);
-        DockPanel.SetDock(palette, Dock.Bottom);
-        side.Children.Add(palette);
-        side.Children.Add(sidebar);
-
-        // The content layer, like Windows 11 Settings: a lighter surface with a rounded corner over Mica.
-        var layer = new Border { CornerRadius = new CornerRadius(8, 0, 0, 0), BorderThickness = new Thickness(1, 1, 0, 0), Child = page };
-        layer.SetResourceReference(Border.BackgroundProperty, "ContentBackground");
-        layer.SetResourceReference(Border.BorderBrushProperty, "ContentBorder");
-
-        var root = new DockPanel();
-        DockPanel.SetDock(side, Dock.Left);
-        root.Children.Add(side);
-        root.Children.Add(layer);
+        sidebar = new Sidebar(this);
+        layer.SetResourceReference(Border.BackgroundProperty, "Layer");
+        layer.SetResourceReference(Border.BorderBrushProperty, "LayerLine");
+        var root = new Grid();
+        root.ColumnDefinitions.Add(sidebarColumn);
+        root.ColumnDefinitions.Add(new ColumnDefinition());
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(40) });
+        root.RowDefinitions.Add(new RowDefinition());
+        root.Children.Add(new TitleStrip(this).At(0, 0, 2));
+        root.Children.Add(sidebar.At(0, 1));
+        root.Children.Add(layer.At(1, 1));
         Content = root;
+        TitleStrip.KeepInsideWhenMaximised(this, root);
 
-        controller.Changed += Rebuild;
-        Theme.Changed += Rebuild;
-        Closed += (_, _) => { controller.Changed -= Rebuild; Theme.Changed -= Rebuild; };
-        Rebuild();
-    }
-
-    void BuildSidebarItems()
-    {
-        var selected = (sidebar.SelectedItem as ListBoxItem)?.Tag as string ?? current;
-        sidebar.Items.Clear();
-        foreach (var (key, icon, tr, en) in Pages)
+        void Resize()
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
-            var i = Ui.Icon(icon, 15);
-            i.Width = 20;
-            i.Margin = new Thickness(0, 0, 12, 0);
-            row.Children.Add(i);
-            row.Children.Add(new TextBlock { Text = L.S(tr, en), VerticalAlignment = VerticalAlignment.Center });
-            var item = new ListBoxItem { Content = row, Tag = key };
-            item.SetResourceReference(FrameworkElement.StyleProperty, "NavItem");
-            sidebar.Items.Add(item);
-            if (key == selected) sidebar.SelectedItem = item;
+            var rail = ActualWidth > 0 && ActualWidth < 860;
+            sidebarColumn.Width = new GridLength(rail ? Sidebar.Rail : Sidebar.Wide);
+            sidebar.SetRail(rail);
         }
+        SizeChanged += (_, _) => Resize();
+        Resize();
+
+        // Times such as "6 dk önce" and today's totals move on without anything else changing.
+        var minute = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
+        minute.Tick += (_, _) => { if (IsVisible) RefreshAll(); };
+        minute.Start();
+        controller.Changed += RefreshAll;
+        Theme.Changed += Restyle;
+        Closed += (_, _) => { minute.Stop(); controller.Changed -= RefreshAll; Theme.Changed -= Restyle; };
+        ShowPage("overview");
     }
 
+    void RefreshAll()
+    {
+        if (PageKey.StartsWith("account:", StringComparison.Ordinal) && Controller.Library.Find(PageKey[8..]) is null or { IsArchived: true }) { ShowPage("overview"); return; }
+        if (PageKey == "archive" && !Controller.Library.ArchivedProfiles.Any()) { ShowPage("overview"); return; }
+        sidebar.Refresh();
+        (layer.Child as Page)?.Refresh();
+    }
+
+    /// <summary>After a theme or language change every page is made again.</summary>
+    void Restyle()
+    {
+        var key = PageKey;
+        foreach (var other in pages.Keys.Where(k => k != key).ToList()) pages.Remove(other);
+        sidebar.Refresh();
+        (layer.Child as Page)?.Refresh();
+    }
+
+    // MARK: Going from page to page
+
+    /// <summary>Shows a page. A part after the colon is handed to the page: "settings:shortcuts", "account:&lt;id&gt;".</summary>
     public void ShowPage(string key)
     {
-        var item = sidebar.Items.OfType<ListBoxItem>().FirstOrDefault(i => (string)i.Tag == key);
-        if (item != null) sidebar.SelectedItem = item;
-    }
-
-    /// <summary>A page: a title, an optional subtitle and button, and scrolling content.</summary>
-    UIElement PageFrame(string title, UIElement body, UIElement? action = null, string? subtitle = null)
-    {
-        var header = new DockPanel { Margin = new Thickness(36, 28, 36, 18) };
-        if (action != null)
+        var part = "";
+        if (key.StartsWith("account:", StringComparison.Ordinal))
         {
-            if (action is FrameworkElement fe) fe.VerticalAlignment = VerticalAlignment.Center;
-            DockPanel.SetDock(action, Dock.Right);
-            header.Children.Add(action);
+            var rest = key[8..].Split(':', 2);
+            key = "account:" + rest[0];
+            part = rest.ElementAtOrDefault(1) ?? "";
+            if (Controller.Library.Find(rest[0]) is null or { IsArchived: true }) key = "overview";
         }
-        var titles = new StackPanel();
-        titles.Children.Add(Ui.Text(title, 28, FontWeights.SemiBold));
-        if (subtitle != null)
-        {
-            var sub = Ui.Secondary(subtitle, 13);
-            sub.Margin = new Thickness(0, 4, 0, 0);
-            titles.Children.Add(sub);
-        }
-        header.Children.Add(titles);
-        var dock = new DockPanel();
-        DockPanel.SetDock(header, Dock.Top);
-        dock.Children.Add(header);
-        dock.Children.Add(new ScrollViewer { Content = body, Padding = new Thickness(36, 0, 36, 32), VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-        return dock;
-    }
+        else if (key.Split(':', 2) is [var name, var tab]) (key, part) = (name, tab);
+        if (key != "archive" && !key.StartsWith("account:", StringComparison.Ordinal) && !PageKeys.Contains(key)) key = "overview";
 
-    void Rebuild()
-    {
-        page.Content = current switch
+        if (!pages.TryGetValue(key, out var page))
         {
-            "sessions" => SessionsPage(),
-            "links" => LinksPage(),
-            "scenes" => ScenesPage(),
-            "timesheet" => TimesheetPage(),
-            "integrations" => IntegrationsPage(),
-            "health" => HealthPage(),
-            "settings" => SettingsPage(),
-            "privacy" => PrivacyPage(),
-            _ => OverviewPage(),
-        };
-    }
-
-    UIElement OverviewPage()
-    {
-        BuildNotices();
-        list.Children.Clear();
-        (notices.Parent as Panel)?.Children.Remove(notices);
-        (list.Parent as Panel)?.Children.Remove(list);
-        var body = new StackPanel();
-        body.Children.Add(notices);
-        body.Children.Add(list);
-        var profiles = controller.Library.ActiveProfiles.ToList();
-        if (profiles.Count == 0) list.Children.Add(Ui.Secondary(L.T("Empty"), 13));
-        for (var i = 0; i < profiles.Count; i++) list.Children.Add(Row(profiles[i], i, profiles.Count));
-        var archived = controller.Library.ArchivedProfiles.ToList();
-        if (archived.Count > 0)
-        {
-            body.Children.Add(Section(L.S($"Arşiv · {archived.Count}", $"Archive · {archived.Count}")));
-            foreach (var p in archived)
+            page = key switch
             {
-                var row = new DockPanel();
-                var restore = Ui.Button(L.S("Arşivden Çıkar", "Unarchive"), () => controller.SetArchived(p, false));
-                DockPanel.SetDock(restore, Dock.Right);
-                row.Children.Add(restore);
-                var badge = Ui.Badge(p, 28);
-                badge.Opacity = 0.6;
-                badge.Margin = new Thickness(0, 0, 12, 0);
-                DockPanel.SetDock(badge, Dock.Left);
-                row.Children.Add(badge);
-                var name = Ui.Secondary(p.Name, 13);
-                name.VerticalAlignment = VerticalAlignment.Center;
-                row.Children.Add(name);
-                body.Children.Add(Ui.Card(row, new Thickness(14, 10, 14, 10)));
-            }
+                "sessions" => new SessionsPage(this),
+                "timesheet" => new TimesheetPage(this),
+                "scenes" => new ScenesPage(this),
+                "links" => new LinksPage(this),
+                "integrations" => new IntegrationsPage(this),
+                "health" => new HealthPage(this),
+                "privacy" => new PrivacyPage(this),
+                "settings" => new SettingsPage(this),
+                "archive" => new ArchivePage(this),
+                _ when key.StartsWith("account:", StringComparison.Ordinal) => new AccountPage(this, key[8..]),
+                _ => new OverviewPage(this),
+            };
+            pages[key] = page;
         }
-        var open = controller.Running.Select(r => r.ProfileId).Distinct().Count();
-        var subtitle = L.S($"{profiles.Count} hesap · {open} açık", $"{profiles.Count} accounts · {open} open");
-        return PageFrame(L.T("Accounts"), body, Ui.Button(L.T("AddAccount"), AddAccount, primary: true, icon: Ui.IconAdd), subtitle);
+        if (part.Length > 0) page.ShowPart(part);
+        if (key != PageKey) history.Push(PageKey);
+        PageKey = key;
+        page.Refresh();
+        layer.Child = page;
+        sidebar.Refresh();
+        page.Shown();
     }
 
-    void BuildNotices()
+    void GoBack()
     {
-        notices.Children.Clear();
-        switch (controller.Installation)
-        {
-            case ClaudeInstallation.Missing:
-                notices.Children.Add(Notice(L.T("ClaudeMissingTitle"), L.T("ClaudeMissingBody")));
-                break;
-            case ClaudeInstallation.StorePackage:
-                notices.Children.Add(Notice(L.T("StoreTitle"), L.T("StoreBody")));
-                break;
-        }
-        if (controller.LoadError != null)
-            notices.Children.Add(Notice("profiles.json", controller.LoadError, withButtons: false));
+        if (history.Count == 0) return;
+        ShowPage(history.Pop());
+        if (history.Count > 0) history.Pop();
     }
 
-    Border Notice(string title, string body, bool withButtons = true)
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
-        var panel = new DockPanel();
-        var icon = Ui.Icon(Ui.IconWarning, 18, "Warning");
-        icon.VerticalAlignment = VerticalAlignment.Top;
-        icon.Margin = new Thickness(0, 2, 14, 0);
-        DockPanel.SetDock(icon, Dock.Left);
-        panel.Children.Add(icon);
-        var texts = new StackPanel();
-        texts.Children.Add(Ui.Text(title, 14, FontWeights.SemiBold));
-        var b = Ui.Text(body);
-        b.Margin = new Thickness(0, 4, 0, 0);
-        texts.Children.Add(b);
-        if (withButtons)
-        {
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(-8, 12, 0, 0) };
-            buttons.Children.Add(Ui.Button(L.T("Download"), () => Process.Start(new ProcessStartInfo("https://claude.ai/download") { UseShellExecute = true })?.Dispose(), primary: true));
-            buttons.Children.Add(Ui.Button(L.T("Recheck"), controller.RecheckInstallation));
-            texts.Children.Add(buttons);
-        }
-        panel.Children.Add(texts);
-        var card = new Border { Child = panel, Padding = new Thickness(16), Margin = new Thickness(0, 0, 0, 16), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1) };
-        card.SetResourceReference(Border.BackgroundProperty, "WarningBackground");
-        card.SetResourceReference(Border.BorderBrushProperty, "WarningBorder");
-        return card;
+        base.OnPreviewKeyDown(e);
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        var control = Keyboard.Modifiers == ModifierKeys.Control;
+        if (control && key == Key.K) OpenPalette();
+        else if (control && key == Key.F && (layer.Child as Page)?.FocusSearch() == true) { }
+        else if (control && key == Key.N) AddAccount();
+        else if (control && key == Key.OemComma) ShowPage("settings");
+        else if (control && key is >= Key.D1 and <= Key.D9 && Controller.Library.ActiveProfiles.ElementAtOrDefault(key - Key.D1) is { } account) ShowPage("account:" + account.Id);
+        else if (Keyboard.Modifiers == ModifierKeys.Alt && key == Key.Left) GoBack();
+        else if (key == Key.F5) { HealthChecks.Forget(); Controller.Refresh(); RefreshAll(); }
+        else return;
+        e.Handled = true;
     }
 
-    Border Row(Profile profile, int index, int count)
+    public void OpenPalette() => Controller.Fire(ShortcutTarget.Palette);
+
+    // MARK: Accounts
+
+    public void AddAccount()
     {
-        var running = controller.IsRunning(profile);
-        var resting = profile.IsResting(DateTimeOffset.Now);
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-        var badge = Ui.Badge(profile, 44);
-        badge.Margin = new Thickness(0, 0, 16, 0);
-        grid.Children.Add(badge);
-
-        var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        var nameRow = new WrapPanel();
-        nameRow.Children.Add(Ui.Text(profile.Name, 15, FontWeights.SemiBold));
-        void AddChip(Border chip) { chip.Margin = new Thickness(10, 1, 0, 0); nameRow.Children.Add(chip); }
-        if (running) AddChip(Ui.Chip(L.T("Running"), Ui.Tint(ProfileColor.Green, 0x2E), Ui.Res("Success")));
-        if (resting && profile.LimitedUntil is { } until)
-            AddChip(Ui.Chip(L.S($"{until.ToLocalTime():HH:mm}'e kadar dinleniyor", $"Resting until {until.ToLocalTime():HH:mm}"), Ui.Tint(ProfileColor.Orange, 0x2E), Ui.Res("Warning")));
-        if (profile.HidesFromTaskbar) AddChip(Ui.Chip(L.S("Görev çubuğunda gizli", "Hidden from taskbar"), Ui.Res("SubtleFill"), Ui.Res("Subtle")));
-        texts.Children.Add(nameRow);
-        var detail = profile.IsDefault ? L.T("MainAccountHint") : profile.Email ?? profile.Note ?? (running ? "" : L.T("NotRunning"));
-        var today = controller.FrontTime.Seconds(profile.Id, DateTime.Now) + controller.UnsavedFrontToday().GetValueOrDefault(profile.Id);
-        if (today >= 60) detail = (detail.Length > 0 ? detail + " · " : "") + L.S($"bugün {FrontTimeLog.Describe(today)}", $"{FrontTimeLog.Describe(today)} today");
-        if (detail.Length > 0)
-        {
-            var d = Ui.Secondary(detail, 12);
-            d.Margin = new Thickness(0, 3, 0, 0);
-            texts.Children.Add(d);
-        }
-        Grid.SetColumn(texts, 1);
-        grid.Children.Add(texts);
-
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        buttons.Children.Add(Ui.Button(running ? L.T("BringForward") : L.T("Open"), () => controller.Open(profile), primary: !running));
-        buttons.Children.Add(Ui.Button(L.T("ClaudeCode"), () => controller.OpenClaudeCode(profile), icon: Ui.IconTerminal));
-        var more = Ui.IconButton(Ui.IconMore, L.S("Diğer", "More"), () => { });
-        more.Click += (_, _) => MoreMenu(profile, index, count, more);
-        buttons.Children.Add(more);
-        Grid.SetColumn(buttons, 2);
-        grid.Children.Add(buttons);
-
-        // The account's colour as a slim stripe along the card's left edge.
-        var stripe = new Border { Width = 3, CornerRadius = new CornerRadius(1.5), Background = Ui.Brush(profile.Color), Margin = new Thickness(-8, 2, 13, 2), Opacity = running ? 1 : 0.3 };
-        var outer = new DockPanel();
-        DockPanel.SetDock(stripe, Dock.Left);
-        outer.Children.Add(stripe);
-        outer.Children.Add(grid);
-        var card = Ui.Card(outer, new Thickness(16, 14, 14, 14));
-        card.MouseEnter += (_, _) => card.SetResourceReference(Border.BackgroundProperty, "CardHover");
-        card.MouseLeave += (_, _) => card.SetResourceReference(Border.BackgroundProperty, "CardBackground");
-        card.MouseLeftButtonUp += (_, e) => { if (e.ClickCount == 2) controller.Open(profile); };
-        return card;
+        var dialog = new AddAccountDialog(Controller);
+        if (!dialog.Ask(this)) return;
+        Controller.Add(dialog.Result);
+        if (dialog.OpensAfter) Controller.Open(dialog.Result);
+        ShowPage("account:" + dialog.Result.Id);
     }
 
-    void MoreMenu(Profile profile, int index, int count, Button anchor)
+    /// <summary>The menu of an account, the same on its tile, its sidebar row and its page.</summary>
+    /// <param name="fromList">Also offers what the tile and page already have as buttons.</param>
+    public Menu AccountMenu(Profile account, bool fromList)
     {
-        var menu = new ContextMenu { PlacementTarget = anchor };
-        MenuItem Item(string title, Action action, bool enabled = true)
+        var menu = new Menu();
+        var active = Controller.Library.ActiveProfiles.ToList();
+        var index = active.FindIndex(p => p.Id == account.Id);
+        var running = Controller.IsRunning(account);
+        if (fromList)
         {
-            var item = new MenuItem { Header = title, IsEnabled = enabled };
-            item.Click += (_, _) => action();
-            menu.Items.Add(item);
-            return item;
+            menu.Item(running ? L.T("BringForward") : L.T("Open"), () => Controller.Open(account), "window");
+            menu.Item("Claude Code", () => Controller.OpenClaudeCode(account), "terminal");
         }
-        Item(L.T("Edit"), () => EditAccount(profile));
-        Item(L.T("OpenFolder"), () => controller.ShowFolder(profile));
-        if (controller.IsRunning(profile)) Item(L.S("Claude'dan Çık", "Quit Claude"), () => controller.Quit(profile));
-        if (!profile.IsDefault)
+        menu.Sub(L.S("Claude Code klasörü", "Claude Code folder"), folders =>
         {
-            var rest = new MenuItem { Header = L.S("Limite Takıldı", "Hit the Limit") };
-            foreach (var hours in LimitWatch.PresetHours)
+            foreach (var path in Controller.Settings.RecentFolders.Paths.Where(account.AllowsFolder))
+                folders.Item(WindowsPath.FileName(path), () => Controller.OpenClaudeCode(account, path), "folder");
+            if (folders.Items.Count > 0) folders.Line();
+            folders.Item(L.S("Klasör seç…", "Choose a folder…"), () =>
             {
-                var h = new MenuItem { Header = L.S($"{hours} saat dinlensin", $"Rest for {hours} h") };
-                h.Click += (_, _) => controller.Rest(profile, hours);
-                rest.Items.Add(h);
-            }
-            if (profile.IsResting(DateTimeOffset.Now))
-            {
-                var end = new MenuItem { Header = L.S("Dinlenmeyi bitir", "End the rest") };
-                end.Click += (_, _) => controller.Rest(profile, null);
-                rest.Items.Add(end);
-            }
-            menu.Items.Add(rest);
-        }
-        menu.Items.Add(new Separator());
-        Item(L.T("MoveUp"), () => controller.Move(profile, -1), index > 0);
-        Item(L.T("MoveDown"), () => controller.Move(profile, 1), index < count - 1);
-        if (!profile.IsDefault)
+                var dialog = new Microsoft.Win32.OpenFolderDialog { InitialDirectory = account.DefaultProjectFolder ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) };
+                if (dialog.ShowDialog(this) == true) Controller.OpenClaudeCode(account, dialog.FolderName);
+            }, "folderOpen");
+        }, "folder");
+        menu.Line();
+        if (PageKey != "account:" + account.Id) menu.Item(L.S("Hesap sayfası", "Account page"), () => ShowPage("account:" + account.Id), "person");
+        menu.Item(L.T("OpenFolder"), () => Controller.ShowFolder(account), "folderOpen");
+        if (!account.IsDefault) menu.Sub(L.S("Limite takıldı", "Hit its limit"), rest => FillRestMenu(rest, account), "moon");
+        menu.Line();
+        menu.Item(L.T("MoveUp"), () => Controller.Move(account, -1), "up", index > 0);
+        menu.Item(L.T("MoveDown"), () => Controller.Move(account, 1), "down", index < active.Count - 1);
+        if (running || !account.IsDefault) menu.Line();
+        if (running) menu.Item(L.S("Claude'dan çık", "Quit Claude"), () => Controller.Quit(account), "exit");
+        if (!account.IsDefault)
         {
-            menu.Items.Add(new Separator());
-            Item(L.S("Arşivle", "Archive"), () => controller.SetArchived(profile, true));
-            Item(L.T("Delete"), () => DeleteAccount(profile));
+            menu.Item(L.S("Arşivle", "Archive"), () => Controller.SetArchived(account, true), "archive");
+            menu.Item(L.T("Delete"), () => DeleteAccount(account), "trash", danger: true);
         }
-        menu.IsOpen = true;
+        return menu;
     }
 
-    void AddAccount()
+    /// <summary>How long the account rests after it hit its Claude limit, each choice with the time it ends.</summary>
+    public void FillRestMenu(Menu menu, Profile account)
     {
-        var profile = Profile.Create(L.T("NewAccountName"), ProfileColors.NextFree(controller.Library.Profiles.Select(p => p.Color)));
-        var editor = new AccountEditor(profile, isNew: true) { Owner = this };
-        if (editor.ShowDialog() == true)
+        menu.Caption(L.S("Dinlensin", "Rest for"));
+        foreach (var hours in LimitWatch.PresetHours)
         {
-            controller.Add(editor.Result);
-            controller.Open(editor.Result);
+            var title = hours == 24 ? L.S("1 gün", "1 day") : Format.Amount(hours * 60);
+            menu.Item(title, () => Controller.Rest(account, hours), keys: Format.Until(LimitWatch.Until(hours, DateTimeOffset.Now)));
         }
+        if (account.IsResting(DateTimeOffset.Now)) menu.Line().Item(L.S("Dinlenmeyi bitir", "End the rest"), () => Controller.Rest(account, null), "sun");
     }
 
-    void EditAccount(Profile profile)
+    public void DeleteAccount(Profile account)
     {
-        var editor = new AccountEditor(profile.Clone(), isNew: false) { Owner = this };
-        if (editor.ShowDialog() == true) controller.Update(editor.Result);
-    }
-
-    void DeleteAccount(Profile profile)
-    {
-        if (controller.IsRunning(profile))
+        if (Controller.IsRunning(account))
         {
-            MessageBox.Show(this, L.T("CloseFirst"), "Lanes", MessageBoxButton.OK, MessageBoxImage.Information);
+            Dialog.Tell(this, L.S($"{account.Name} açık", $"{account.Name} is open"), L.S("Silmeden önce bu hesabın Claude'undan çık.", "Quit this account's Claude before you delete it."));
             return;
         }
-        var answer = MessageBox.Show(this, L.T("DeleteBody"), L.F("DeleteTitle", profile.Name), MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
-        if (answer == MessageBoxResult.OK) controller.Delete(profile);
+        var scenes = Controller.Library.Scenes.Where(s => s.ProfileIds.Contains(account.Id)).Select(s => s.Name).ToList();
+        var rules = Controller.Settings.LinkRules.Rules.Where(r => r.TargetProfileId == account.Id).Select(r => r.Name).ToList();
+        var affected = Ui.Stack(4,
+            scenes.Count > 0 ? Ui.Hint(L.S($"Şu sahnelerden de çıkar: {string.Join(", ", scenes)}.", $"It also leaves these scenes: {string.Join(", ", scenes)}.")) : null,
+            rules.Count > 0 ? Ui.Hint(L.S($"Şu bağlantı kuralları da silinir: {string.Join(", ", rules)}.", $"These link rules are deleted too: {string.Join(", ", rules)}.")) : null);
+        if (Dialog.Confirm(this, L.F("DeleteTitle", account.Name), L.T("DeleteBody"), L.S("Sil", "Delete"), danger: true, affected.Children.Count > 0 ? affected : null))
+            Controller.Delete(account);
     }
 }

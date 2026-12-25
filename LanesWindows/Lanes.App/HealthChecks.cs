@@ -1,0 +1,72 @@
+using Lanes.App.Platform;
+using Lanes.Core;
+
+namespace Lanes.App;
+
+/// <summary>What Lanes needs from this computer to work, and whether it has it.</summary>
+static class HealthChecks
+{
+    /// <param name="Fix">A button that solves the problem, when there is one.</param>
+    /// <param name="IsPath">The detail is a path, shown in the fixed-width font.</param>
+    public sealed record Check(bool Ok, string Title, string Detail, string Icon, (string Title, Action Run)? Fix = null, bool IsPath = false);
+
+    static (DateTime At, AppController Controller, int Count) last;
+
+    /// <summary>How many checks fail, for the sidebar. Looked up again at most every ten seconds.</summary>
+    public static int Problems(AppController controller)
+    {
+        if (last.Controller != controller || DateTime.Now - last.At > TimeSpan.FromSeconds(10))
+            last = (DateTime.Now, controller, Run(controller, _ => { }).Count(c => !c.Ok));
+        return last.Count;
+    }
+
+    public static void Forget() => last = default;
+
+    /// <param name="showPage">Opens a Lanes page, for fixes that are a setting.</param>
+    public static List<Check> Run(AppController controller, Action<string> showPage)
+    {
+        var checks = new List<Check>();
+        var recheck = (L.S("Yeniden denetle", "Check again"), (Action)controller.RecheckInstallation);
+        checks.Add(controller.Installation switch
+        {
+            ClaudeInstallation.Standard s => new(true, L.S("Claude uygulaması", "Claude app"), s.LauncherPath, "desktop", IsPath: true),
+            ClaudeInstallation.StorePackage => new(false, L.T("StoreTitle"), L.T("StoreBody"), "desktop", recheck),
+            _ => new(false, L.T("ClaudeMissingTitle"), L.T("ClaudeMissingBody"), "desktop", recheck),
+        });
+
+        var routing = controller.Settings.LinkRoutingEnabled;
+        var ours = controller.Demo != null || ProtocolRegistry.IsOurs(ProtocolRegistry.Command("claude"));
+        checks.Add(new(!routing || ours, L.S("claude:// bağlantıları", "claude:// links"),
+            !routing ? L.S("Yönlendirme kapalı. Bağlantıları Claude'un kendisi açar.", "Routing is off. Claude itself opens the links.")
+            : ours ? L.S("Lanes yönlendiriyor.", "Lanes routes them.")
+            : L.S("Claude bağlantıları geri aldı. Lanes birkaç saniye içinde yeniden alır.", "Claude took the links back. Lanes takes them again in a few seconds."), "link"));
+
+        var helper = controller.Demo != null || BrowserRegistration.HostAvailable;
+        checks.Add(new(helper || !controller.Settings.BrowserHostEnabled, L.S("Tarayıcı yardımcısı", "Browser helper"),
+            helper ? L.S("Kurulu ve tarayıcılara tanıtılmış.", "Installed and known to your browsers.")
+            : L.S("Yardımcı program bu kurulumda yok. Lanes'i kurulum dosyasıyla yeniden kur.", "The helper is missing from this install. Install Lanes again with its installer."), "globe"));
+
+        var conflicts = controller.HotkeyConflicts.Select(controller.ShortcutName).ToList();
+        checks.Add(new(conflicts.Count == 0, L.S("Kısayollar", "Shortcuts"),
+            conflicts.Count == 0 ? L.S("Hepsi çalışıyor.", "All of them work.")
+            : L.S("Başka bir program şu kısayolları kullanıyor: ", "Another program uses these shortcuts: ") + string.Join(", ", conflicts), "keyboard",
+            conflicts.Count == 0 ? null : (L.S("Değiştir", "Change"), () => showPage("settings:shortcuts"))));
+
+        checks.Add(controller.LoadError == null
+            ? new(true, L.S("Hesap listesi", "Account list"), controller.Paths.ProfilesFile, "list", IsPath: true)
+            : new(false, L.S("Hesap listesi okunamadı", "The account list couldn't be read"),
+                L.S("Lanes eski dosyayı kendi klasöründe sakladı ve boş bir listeyle başladı.", "Lanes kept the old file in its folder and started with an empty list."), "list",
+                (L.S("Klasörü aç", "Open the folder"), () => AppController.OpenInExplorer(controller.Paths.Root))));
+
+        foreach (var account in controller.Library.ActiveProfiles.Where(p => p.ExpectedEmailDomains.Count > 0))
+        {
+            if (ClaudeCodeAccount.Read(controller.Paths.ClaudeCodeAccountFile(account)) is not { } signedIn) continue;
+            var expected = account.ExpectsEmail(signedIn.Email);
+            checks.Add(new(expected, L.S($"{account.Name}: Claude Code girişi", $"{account.Name}: Claude Code sign-in"),
+                expected ? signedIn.Email : L.S($"{signedIn.Email} ile girilmiş. Beklenen: {string.Join(", ", account.ExpectedEmailDomains)}",
+                    $"Signed in as {signedIn.Email}. Expected: {string.Join(", ", account.ExpectedEmailDomains)}"), "person",
+                expected ? null : (L.S("Hesabı aç", "Open the account"), () => showPage("account:" + account.Id))));
+        }
+        return checks;
+    }
+}

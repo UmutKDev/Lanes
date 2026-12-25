@@ -140,6 +140,24 @@ jobs:
           if ($after -match '--link') { Write-Error 'Cleanup did not give claude:// back'; exit 1 }
           Remove-Item -Recurse -Force $root
 
+      - name: Draw every screen
+        shell: pwsh
+        run: |
+          foreach ($language in 'tr', 'en') {
+            $out = "$env:RUNNER_TEMP\screens\$language"
+            $p = Start-Process out/win-x64/Lanes.exe -ArgumentList '--preview', $out, '--lang', $language -PassThru
+            if (-not $p.WaitForExit(240000)) { Write-Error 'Preview hung'; $p.Kill(); exit 1 }
+            Get-Content "$out\preview.log"
+            if ($p.ExitCode -ne 0) { Write-Error "Preview failed with $($p.ExitCode)"; exit 1 }
+          }
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: ${{ runner.temp }}/screens
+
       - name: Self-test with three accounts
         shell: pwsh
         run: |

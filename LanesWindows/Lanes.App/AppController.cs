@@ -64,7 +64,7 @@ sealed partial class AppController
         ProjectTime = Json.LoadOrNew<ProjectTimeLog>(DataFile("project-time.json"));
         LinkLog = LinkLog.Load(DataFile("link-log.json"), DateTimeOffset.Now);
         Moves = Json.LoadOrNew<SessionMoveLog>(DataFile("session-moves.json"));
-        Installation = Demo != null ? new ClaudeInstallation.Standard(@"C:\Users\umut\AppData\Local\AnthropicClaude\claude.exe") : ClaudeProcesses.DetectInstallation();
+        Installation = Demo != null ? new ClaudeInstallation.Standard(@"C:\Users\demo\AppData\Local\AnthropicClaude\claude.exe") : ClaudeProcesses.DetectInstallation();
         Directory.CreateDirectory(ClaudeCodeHooks.EventsFolder(Paths));
         if (sideEffects)
         {
@@ -219,16 +219,26 @@ sealed partial class AppController
 
     public void Update(Profile profile)
     {
+        var showsAgain = Library.Find(profile.Id) is { HidesFromTaskbar: true } && !profile.HidesFromTaskbar;
         Library.Update(profile);
+        if (showsAgain && Demo == null)
+            foreach (var hwnd in WindowsOf(profile)) Native.SetTaskbarButton(hwnd, true);
         Save();
         Refresh();
     }
 
+    /// <summary>Changes one account: the change is made on a copy, then saved.</summary>
+    public void Edit(string id, Action<Profile> change)
+    {
+        if (Library.Find(id) is not { } current) return;
+        var copy = current.Clone();
+        change(copy);
+        Update(copy);
+    }
+
     public void SetArchived(Profile profile, bool archived)
     {
-        if (profile.IsDefault) return;
-        profile.IsArchived = archived;
-        Update(profile);
+        if (!profile.IsDefault) Edit(profile.Id, p => p.IsArchived = archived);
     }
 
     /// <summary>Removes the account and moves its folders to the Recycle Bin.</summary>
@@ -253,10 +263,13 @@ sealed partial class AppController
         }
     }
 
+    /// <summary>Moves the account past its neighbour in the list the user sees, which has no archived accounts.</summary>
     public void Move(Profile profile, int delta)
     {
-        var index = Library.Profiles.IndexOf(profile);
-        Library.Move(profile.Id, index + delta);
+        var active = Library.ActiveProfiles.ToList();
+        var to = active.FindIndex(p => p.Id == profile.Id) + delta;
+        if (to < 0 || to >= active.Count) return;
+        Library.Move(profile.Id, Library.Profiles.IndexOf(active[to]));
         Save();
     }
 
@@ -272,10 +285,17 @@ sealed partial class AppController
 
     // MARK: Claude Code
 
-    /// <summary>Opens Claude Code with the account, in a folder it may use, with Lanes' hooks.</summary>
-    public bool OpenClaudeCode(Profile profile, string? folder = null, IReadOnlyList<string>? arguments = null)
+    /// <summary>
+    /// Opens Claude Code with the account, in a folder it may use, with
+    /// Lanes' hooks. A resting account's stand-in takes over, and Lanes says
+    /// so; a session that lives in this account's folder must stay with it.
+    /// </summary>
+    public bool OpenClaudeCode(Profile profile, string? folder = null, IReadOnlyList<string>? arguments = null, bool allowStandIn = true)
     {
-        var effective = LimitWatch.Effective(profile, Library, DateTimeOffset.Now);
+        var effective = allowStandIn ? LimitWatch.Effective(profile, Library, DateTimeOffset.Now) : profile;
+        if (effective.Id != profile.Id)
+            Notify?.Invoke(L.S($"{profile.Name} dinleniyor", $"{profile.Name} is resting"),
+                L.S($"Claude Code {effective.Name} hesabıyla açıldı.", $"Claude Code opened with {effective.Name}."), null);
         folder ??= effective.DefaultProjectFolder;
         if (folder != null && !effective.AllowsFolder(folder))
         {
