@@ -101,6 +101,30 @@ public sealed class Profile
 
     [JsonPropertyName("isArchived")] public bool IsArchived { get; set; }
 
+    /// <summary>Folders Claude Code may open in for this account, with their subfolders. Empty means anywhere.</summary>
+    [JsonPropertyName("allowedFolders")] public List<string> AllowedFolders { get; set; } = new();
+
+    /// <summary>On Windows: the account's Claude windows stay off the taskbar. Same field as the Mac's "hide from Dock".</summary>
+    [JsonPropertyName("hidesFromDock")] public bool HidesFromTaskbar { get; set; }
+
+    /// <summary>Minutes the account may sit unused before Lanes quits its Claude. Null means never.</summary>
+    [JsonPropertyName("idleQuitMinutes"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? IdleQuitMinutes { get; set; }
+
+    /// <summary>Minutes in front per day after which Lanes posts a reminder. Null means none.</summary>
+    [JsonPropertyName("dailyLimitMinutes"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? DailyLimitMinutes { get; set; }
+
+    /// <summary>Until when the user marked the account as having hit its Claude limit.</summary>
+    [JsonPropertyName("limitedUntil"), JsonConverter(typeof(Iso8601NullableDateConverter)), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? LimitedUntil { get; set; }
+
+    /// <summary>Project folders that belong to this account.</summary>
+    [JsonPropertyName("linkedFolders")] public List<string> LinkedFolders { get; set; } = new();
+
+    /// <summary>Email domains or addresses this account's Claude Code should be signed in with.</summary>
+    [JsonPropertyName("expectedEmailDomains")] public List<string> ExpectedEmailDomains { get; set; } = new();
+
     /// <summary>The folder "Claude Code" starts in when no other is chosen. Null means the home folder.</summary>
     [JsonPropertyName("defaultProjectFolder"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DefaultProjectFolder { get; set; }
@@ -139,6 +163,31 @@ public sealed class Profile
         if (followsName) Monogram = DefaultMonogram(newName);
     }
 
+    public bool IsResting(DateTimeOffset now) => LimitedUntil is { } until && until > now;
+
+    /// <summary>Whether Claude Code may open in <paramref name="path"/> for this account.</summary>
+    public bool AllowsFolder(string path)
+    {
+        if (AllowedFolders.Count == 0) return true;
+        var target = WindowsPath.Normalize(path);
+        return AllowedFolders.Any(folder =>
+        {
+            var root = WindowsPath.Normalize(folder);
+            return target == root || target.StartsWith(root.EndsWith('\\') ? root : root + "\\", StringComparison.Ordinal);
+        });
+    }
+
+    /// <summary>Whether a Claude Code sign-in with <paramref name="email"/> is what the account expects. True when no expectation is set.</summary>
+    public bool ExpectsEmail(string? email)
+    {
+        var entries = ExpectedEmailDomains.Select(e => e.Trim().TrimStart('@').ToLowerInvariant()).Where(e => e.Length > 0).ToList();
+        if (entries.Count == 0) return true;
+        if (string.IsNullOrWhiteSpace(email) || !email.Contains('@')) return false;
+        var address = email.Trim().ToLowerInvariant();
+        var domain = address[(address.LastIndexOf('@') + 1)..];
+        return entries.Any(e => e.Contains('@') ? address == e : domain == e || domain.EndsWith("." + e, StringComparison.Ordinal));
+    }
+
     public Profile Clone()
     {
         var json = JsonSerializer.Serialize(this, ProfileJson.Options);
@@ -150,6 +199,17 @@ public sealed class Profile
     {
         var now = DateTimeOffset.UtcNow;
         return new DateTimeOffset(now.Ticks - now.Ticks % TimeSpan.TicksPerSecond, TimeSpan.Zero);
+    }
+}
+
+public sealed class Iso8601NullableDateConverter : JsonConverter<DateTimeOffset?>
+{
+    readonly Iso8601DateConverter inner = new();
+    public override DateTimeOffset? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        reader.TokenType == JsonTokenType.Null ? null : inner.Read(ref reader, typeof(DateTimeOffset), options);
+    public override void Write(Utf8JsonWriter writer, DateTimeOffset? value, JsonSerializerOptions options)
+    {
+        if (value is { } v) inner.Write(writer, v, options); else writer.WriteNullValue();
     }
 }
 

@@ -21,6 +21,16 @@ public sealed class ProfileLibrary
     [JsonPropertyName("version")] public int Version { get; set; } = CurrentVersion;
     [JsonPropertyName("profiles")] public List<Profile> Profiles { get; set; } = new();
 
+    /// <summary>Saved groups of accounts. Written only when there is one, like the Mac app does.</summary>
+    [JsonIgnore] public List<ProfileScene> Scenes { get; set; } = new();
+
+    [JsonPropertyName("scenes"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<ProfileScene>? ScenesForJson
+    {
+        get => Scenes.Count == 0 ? null : Scenes;
+        set => Scenes = value ?? new();
+    }
+
     /// <summary>Top-level fields this build does not know, such as the Mac app's scenes.</summary>
     [JsonExtensionData] public Dictionary<string, JsonElement>? KeptFields { get; set; }
 
@@ -48,7 +58,38 @@ public sealed class ProfileLibrary
     public void Remove(string id)
     {
         if (Profiles.RemoveAll(p => p.Id == id) == 0) throw new ProfileStoreException($"Unknown account {id}");
+        foreach (var scene in Scenes)
+        {
+            scene.ProfileIds.RemoveAll(p => p == id);
+            scene.PruneWindowFrames();
+        }
     }
+
+    [JsonIgnore] public IEnumerable<Profile> ArchivedProfiles => Profiles.Where(p => p.IsArchived);
+
+    /// <summary>The keyboard number (1 to 9) of an account that is not archived.</summary>
+    public int? ShortcutNumber(string id)
+    {
+        var index = ActiveProfiles.ToList().FindIndex(p => p.Id == id);
+        return index is >= 0 and < 9 ? index + 1 : null;
+    }
+
+    public ProfileScene? FindScene(string id) => Scenes.FirstOrDefault(s => s.Id == id);
+
+    public void AddScene(ProfileScene scene)
+    {
+        if (FindScene(scene.Id) != null) throw new ProfileStoreException($"Duplicate scene id {scene.Id}");
+        Scenes.Add(scene);
+    }
+
+    public void UpdateScene(ProfileScene scene)
+    {
+        var index = Scenes.FindIndex(s => s.Id == scene.Id);
+        if (index < 0) throw new ProfileStoreException($"Unknown scene {scene.Id}");
+        Scenes[index] = scene;
+    }
+
+    public void RemoveScene(string id) => Scenes.RemoveAll(s => s.Id == id);
 
     public void Move(string id, int newIndex)
     {
@@ -78,6 +119,11 @@ public sealed class ProfileLibrary
             if (!seen.Add(profile.Id)) throw new ProfileStoreException($"Duplicate account id {profile.Id}");
         }
         if (Profiles.Count(p => p.IsDefault) > 1) throw new ProfileStoreException("More than one default account");
+        var scenes = new HashSet<string>();
+        foreach (var scene in Scenes)
+        {
+            if (!scenes.Add(scene.Id)) throw new ProfileStoreException($"Duplicate scene id {scene.Id}");
+        }
     }
 }
 
