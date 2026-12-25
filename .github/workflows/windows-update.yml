@@ -91,6 +91,8 @@ jobs:
             for ($i = 0; $i -lt $seconds; $i++) { if (& $what) { return $true }; Start-Sleep 1 }
             return $false
           }
+          # As Windows hands Lanes one of its own addresses.
+          function Show($address) { Start-Process $app "--lanes-url `"$address`"" }
           function Fail($text) { Picture 'failed'; Write-Error $text; exit 1 }
 
           $newest = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' | Where-Object { $_ -match '^windows-v([\d.]+)$' } | ForEach-Object { [Version]($_ -replace '^windows-v') } | Sort-Object -Descending | Select-Object -First 1
@@ -102,17 +104,17 @@ jobs:
 
           New-Item -ItemType Directory -Force $root | Out-Null
           Set-Content "$root\settings.json" '{"language":"english","finishedTour":true,"checksForUpdates":false}'
-          Start-Process $app 'lanes://show?page=settings:updates'
+          Show 'lanes://show?page=settings:updates'
           if (-not (WaitFor 30 { Named 'Check now' })) { Fail 'The updates page did not open' }
 
           # An open Claude has to stay open. The page is opened again because the Claude comes in front of it.
-          Start-Process $app '"lanes://open?account=Main account"'
+          Show 'lanes://open?account=Main account'
           if (-not (WaitFor 60 { Claudes })) { Fail 'Claude did not open' }
           Start-Sleep 10
           $claude = @(Claudes).ProcessId | Sort-Object | Select-Object -First 1
           "Claude runs as $claude"
           $before = Accounts
-          Start-Process $app 'lanes://show?page=settings:updates'
+          Show 'lanes://show?page=settings:updates'
           Start-Sleep 3
           Picture '1-before'
 
@@ -145,7 +147,7 @@ jobs:
           if (-not $before -or (Accounts) -ne $before) { Fail "The accounts changed from '$before' to '$(Accounts)'" }
 
           # The new version finds nothing newer, and the installer it came from is gone.
-          Start-Process $app 'lanes://show?page=settings:updates'
+          Show 'lanes://show?page=settings:updates'
           [void](WaitFor 15 { Named 'Check now' })
           for ($try = 0; $try -lt 8; $try++) {
             if ($try) { Start-Sleep 45 }
