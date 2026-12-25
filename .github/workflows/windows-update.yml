@@ -1,0 +1,167 @@
+name: Windows Update
+
+# Installs this code as 0.9.0 and lets it update itself to the newest
+# published release, with the same buttons a person would press.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-wc4v5c]
+    paths: ["LanesWindows/Lanes.App/Updater.cs", "LanesWindows/installer/**", ".github/workflows/windows-update.yml"]
+  pull_request:
+    paths: ["LanesWindows/Lanes.App/Updater.cs", "LanesWindows/installer/**", ".github/workflows/windows-update.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-update-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  update:
+    name: Update from 0.9.0 to the published version
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build the installer of 0.9.0
+        shell: pwsh
+        run: |
+          foreach ($project in 'Lanes.App', 'Lanes.BrowserHost') {
+            dotnet publish "LanesWindows/$project" -c Release -r win-x64 --self-contained true -p:Version=0.9.0 `
+              -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
+              -o out/win-x64
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+          $path = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $path)) { choco install innosetup -y --no-progress | Out-Null }
+          & $path /Qp /DAppVersion=0.9.0 /DArch=x64 '/DSourceDir=..\..\out\win-x64' LanesWindows/installer/Lanes.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Install Claude
+        shell: pwsh
+        run: |
+          winget install --id Anthropic.Claude -e --accept-source-agreements --accept-package-agreements --silent | Select-Object -Last 3
+          Start-Sleep 5
+          Get-Process claude -ErrorAction SilentlyContinue | Stop-Process -Force
+
+      - name: Install 0.9.0 and update it
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
+          $pictures = "$env:RUNNER_TEMP\update"
+          New-Item -ItemType Directory -Force $pictures | Out-Null
+          $app = "$env:LOCALAPPDATA\Programs\Lanes\Lanes.exe"
+          $root = "$env:LOCALAPPDATA\Lanes"
+
+          function Picture($name) {
+            $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $image = New-Object System.Drawing.Bitmap $area.Width, $area.Height
+            [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
+            $image.Save("$pictures\$name.png")
+          }
+          # Nothing while the installer is replacing the file.
+          function Version { try { [Version]((Get-Item $app).VersionInfo.ProductVersion -split '[+-]')[0] } catch { $null } }
+          function Accounts { [regex]::Matches((Get-Content "$root\profiles.json" -Raw), '"id"\s*:\s*"([^"]+)"').Value -join ' ' }
+          function Running { Get-Process Lanes -ErrorAction SilentlyContinue | Where-Object Path -eq $app }
+          function Claudes { Get-CimInstance Win32_Process -Filter "Name='claude.exe'" | Where-Object { $_.CommandLine -notmatch '--type=' -and $_.ExecutablePath -match 'AnthropicClaude' } }
+          # Everything in Lanes' windows that has this name.
+          function Named($name) {
+            $lanes = Running | Select-Object -First 1
+            if (-not $lanes) { return }
+            $mine = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ProcessIdProperty), $lanes.Id
+            $so = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), $name
+            foreach ($window in [System.Windows.Automation.AutomationElement]::RootElement.FindAll('Children', $mine)) { $window.FindFirst('Descendants', $so) | Where-Object { $_ } }
+          }
+          function Press($name) {
+            $button = Named $name | Where-Object { $_.Current.IsEnabled } | Select-Object -First 1
+            if (-not $button) { return $false }
+            $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+            "Pressed: $name" | Out-Host
+            return $true
+          }
+          function WaitFor($seconds, [scriptblock]$what) {
+            for ($i = 0; $i -lt $seconds; $i++) { if (& $what) { return $true }; Start-Sleep 1 }
+            return $false
+          }
+          # As Windows hands Lanes one of its own addresses.
+          function Show($address) { Start-Process $app "--lanes-url `"$address`"" }
+          function Fail($text) { Picture 'failed'; Write-Error $text; exit 1 }
+
+          $newest = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' | Where-Object { $_ -match '^windows-v([\d.]+)$' } | ForEach-Object { [Version]($_ -replace '^windows-v') } | Sort-Object -Descending | Select-Object -First 1
+          "Newest published version: $newest"
+
+          $p = Start-Process out/installer/Lanes-Setup-x64.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          if (-not $p.WaitForExit(120000)) { Fail 'Installer hung' }
+          if ((Version) -ne [Version]'0.9.0') { Fail "Installed $(Version) instead of 0.9.0" }
+
+          New-Item -ItemType Directory -Force $root | Out-Null
+          Set-Content "$root\settings.json" '{"language":"english","finishedTour":true,"checksForUpdates":false}'
+          Show 'lanes://show?page=settings:updates'
+          if (-not (WaitFor 30 { Named 'Check now' })) { Fail 'The updates page did not open' }
+
+          # An open Claude has to stay open. The page is opened again because the Claude comes in front of it.
+          Show 'lanes://open?account=Main account'
+          if (-not (WaitFor 60 { Claudes })) { Fail 'Claude did not open' }
+          Start-Sleep 10
+          $claude = @(Claudes).ProcessId | Sort-Object | Select-Object -First 1
+          "Claude runs as $claude"
+          $before = Accounts
+          Show 'lanes://show?page=settings:updates'
+          Start-Sleep 3
+          Picture '1-before'
+
+          # GitHub answers only so many questions from one address in an hour, and a runner shares its address.
+          $offered = $false
+          for ($try = 0; $try -lt 8 -and -not $offered; $try++) {
+            if ($try) { Start-Sleep 45 }
+            if (-not (Press 'Check now')) { [void](Press 'Try again') }
+            $offered = WaitFor 15 { Named 'Update and restart' }
+          }
+          if (-not $offered) { Fail 'The new version was not offered' }
+          Picture '2-offered'
+
+          $old = (Running).Id
+          if (-not (Press 'Update and restart')) { Fail 'The update could not be started' }
+          Start-Sleep 1
+          Picture '3-downloading'
+          if (-not (WaitFor 300 { (Version) -eq $newest })) { Fail 'The new version was not installed' }
+          if (-not (WaitFor 60 { Running | Where-Object Id -ne $old })) { Fail 'Lanes did not start again' }
+          Start-Sleep 8
+          $new = Running
+          "Lanes $(Version) runs as $($new.Id), before it was $old"
+          if (@($new).Count -ne 1) { Fail 'Not exactly one Lanes runs' }
+          Picture '4-after'
+
+          $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object DisplayName -eq 'Lanes'
+          "Windows lists: $($entry.DisplayName) $($entry.DisplayVersion)"
+          if (@($entry).Count -ne 1 -or [Version]$entry.DisplayVersion -ne $newest) { Fail 'Windows lists another version' }
+          if (-not (Get-Process -Id $claude -ErrorAction SilentlyContinue)) { Fail 'The open Claude was closed' }
+          if (-not $before -or (Accounts) -ne $before) { Fail "The accounts changed from '$before' to '$(Accounts)'" }
+
+          # The new version finds nothing newer, and the installer it came from is gone.
+          Show 'lanes://show?page=settings:updates'
+          [void](WaitFor 15 { Named 'Check now' })
+          for ($try = 0; $try -lt 8; $try++) {
+            if ($try) { Start-Sleep 45 }
+            if (-not (Press 'Check now')) { [void](Press 'Try again') }
+            if (WaitFor 15 { Named 'Lanes is up to date' }) { break }
+          }
+          Picture '5-up-to-date'
+          if (-not (Named 'Lanes is up to date')) { Fail 'The new version does not say that it is up to date' }
+          if (-not (WaitFor 40 { -not (Get-ChildItem $env:TEMP -Directory -Filter 'Lanes-Update-*') })) { Fail 'The downloaded installer is still there' }
+          'Update OK'
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: update
+          path: ${{ runner.temp }}/update
