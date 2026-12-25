@@ -5,7 +5,7 @@ namespace Lanes.App;
 /// <summary>Lanes speaks Turkish when Windows does, English otherwise. Same wording as the Mac app.</summary>
 static class L
 {
-    public static bool Turkish { get; } = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "tr";
+    public static bool Turkish { get; set; } = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "tr";
 
     static readonly Dictionary<string, (string Tr, string En)> Table = new()
     {
@@ -60,5 +60,6 @@ static class L
     };
 
     public static string T(string key) => Table.TryGetValue(key, out var v) ? (Turkish ? v.Tr : v.En) : key;
+    public static string S(string tr, string en) => Turkish ? tr : en;
     public static string F(string key, params object[] args) => string.Format(T(key), args);
 }

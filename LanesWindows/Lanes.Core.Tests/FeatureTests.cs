@@ -22,6 +22,9 @@ public class LinkTests
     [InlineData("claude://code/new?folder=x", LinkClass.Routable)]
     [InlineData("claude://code/whatever", LinkClass.Unknown)]
     [InlineData("https://claude.ai/new", LinkClass.Routable)]
+    [InlineData("claude://claude.ai/chat/abc", LinkClass.Routable)]
+    [InlineData("claude://claude.ai/project/abc", LinkClass.Routable)]
+    [InlineData("claude://claude.ai/chat", LinkClass.Unknown)]
     public void ClassifiesLinks(string url, LinkClass expected) => Assert.Equal(expected, ClaudeLink.Parse(url)!.Class);
 
     [Fact]

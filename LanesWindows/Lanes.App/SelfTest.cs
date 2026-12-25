@@ -21,7 +21,7 @@ static class SelfTest
         {
             var standard = ProfilePaths.Standard();
             var paths = standard with { Root = Path.Combine(outDir, "LanesRoot") };
-            var controller = new AppController(paths);
+            var controller = new AppController(paths, sideEffects: false);
             controller.Start();
             Log($"Installation: {controller.Installation}");
             if (controller.Installation is not ClaudeInstallation.Standard) return 2;
@@ -73,6 +73,7 @@ static class SelfTest
             }
 
             Screenshot(outDir);
+            ok &= await RenderPages(controller, outDir, Log);
             File.WriteAllText(Path.Combine(outDir, "report.json"), JsonSerializer.Serialize(new
             {
                 Ok = ok,
@@ -90,6 +91,60 @@ static class SelfTest
             Log("ERROR " + e);
             return 3;
         }
+    }
+
+    /// <summary>Opens every page of the main window, the palette and the tour, and saves a picture of each.</summary>
+    static async Task<bool> RenderPages(AppController controller, string outDir, Action<string> log)
+    {
+        var ok = true;
+        var window = new MainWindow(controller) { Width = 1000, Height = 720 };
+        window.Show();
+        foreach (var key in new[] { "overview", "sessions", "links", "scenes", "timesheet", "integrations", "health", "settings", "privacy" })
+        {
+            try
+            {
+                window.ShowPage(key);
+                await Task.Delay(400);
+                Render(window, Path.Combine(outDir, $"page-{key}.png"));
+                log($"Page {key}: ok");
+            }
+            catch (Exception e) { ok = false; log($"Page {key}: {e}"); }
+        }
+        window.Close();
+        foreach (var (name, make) in new (string, Func<System.Windows.Window>)[]
+        {
+            ("palette", () => new CommandPalette(controller, _ => { })),
+            ("tour", () => new TourWindow(controller)),
+            ("editor", () => new AccountEditor(controller.Library.Profiles.Last().Clone(), isNew: false)),
+        })
+        {
+            try
+            {
+                var w = make();
+                w.Show();
+                await Task.Delay(400);
+                Render(w, Path.Combine(outDir, $"window-{name}.png"));
+                w.Close();
+                log($"Window {name}: ok");
+            }
+            catch (Exception e) { ok = false; log($"Window {name}: {e}"); }
+        }
+        return ok;
+    }
+
+    static void Render(System.Windows.Window window, string file)
+    {
+        window.UpdateLayout();
+        var element = (System.Windows.FrameworkElement)window.Content;
+        var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(Math.Max(1, (int)element.ActualWidth), Math.Max(1, (int)element.ActualHeight), 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        var background = new System.Windows.Media.DrawingVisual();
+        using (var dc = background.RenderOpen()) dc.DrawRectangle(System.Windows.Media.Brushes.White, null, new System.Windows.Rect(0, 0, element.ActualWidth, element.ActualHeight));
+        bitmap.Render(background);
+        bitmap.Render(element);
+        var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+        using var stream = File.Create(file);
+        encoder.Save(stream);
     }
 
     static List<IntPtr> WindowsOf(AppController controller, Profile profile) =>

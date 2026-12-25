@@ -53,13 +53,43 @@ sealed class TrayIcon : IDisposable
             };
             menu.Items.Add(item);
         }
+        if (controller.Library.Scenes.Count > 0)
+        {
+            var scenes = new Forms.ToolStripMenuItem(L.S("Sahneler", "Scenes"));
+            foreach (var scene in controller.Library.Scenes) scenes.DropDownItems.Add(scene.Name, null, (_, _) => controller.OpenScene(scene));
+            menu.Items.Add(scenes);
+        }
+        var code = new Forms.ToolStripMenuItem("Claude Code");
+        foreach (var profile in controller.Library.ActiveProfiles)
+            code.DropDownItems.Add(profile.Name, IconFactory.Draw(profile.Color, profile.Monogram, 16), (_, _) => controller.OpenClaudeCode(profile));
+        menu.Items.Add(code);
+        var limit = new Forms.ToolStripMenuItem(L.S("Limite Takıldı", "Hit the Limit"));
+        foreach (var profile in controller.Library.ActiveProfiles.Where(p => !p.IsDefault))
+        {
+            var item = new Forms.ToolStripMenuItem(profile.Name) { Checked = profile.IsResting(DateTimeOffset.Now) };
+            foreach (var hours in LimitWatch.PresetHours)
+                item.DropDownItems.Add(L.S($"{hours} saat dinlensin", $"Rest for {hours} h"), null, (_, _) => controller.Rest(profile, hours));
+            if (item.Checked) item.DropDownItems.Add(L.S("Dinlenmeyi bitir", "End the rest"), null, (_, _) => controller.Rest(profile, null));
+            limit.DropDownItems.Add(item);
+        }
+        if (limit.DropDownItems.Count > 0) menu.Items.Add(limit);
         menu.Items.Add(new Forms.ToolStripSeparator());
+        menu.Items.Add(L.S("Komut Paleti…", "Command Palette…"), null, (_, _) => controller.Fire(ShortcutTarget.Palette));
         menu.Items.Add(L.T("ShowLanes"), null, (_, _) => showWindow());
-        var startup = new Forms.ToolStripMenuItem(L.T("StartWithWindows")) { Checked = StartupEntry.IsEnabled };
-        startup.Click += (_, _) => StartupEntry.Set(!StartupEntry.IsEnabled);
+        var startup = new Forms.ToolStripMenuItem(L.T("StartWithWindows")) { Checked = controller.Settings.StartsWithWindows };
+        startup.Click += (_, _) => { controller.Settings.StartsWithWindows = !controller.Settings.StartsWithWindows; controller.SaveSettings(); };
         menu.Items.Add(startup);
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add(L.T("Quit"), null, (_, _) => quit());
+    }
+
+    /// <summary>A Windows notification from Lanes' icon.</summary>
+    public void ShowNotification(string title, string body)
+    {
+        icon.BalloonTipTitle = title.Length > 63 ? title[..63] : title;
+        icon.BalloonTipText = body.Length > 255 ? body[..255] : body;
+        icon.BalloonTipIcon = Forms.ToolTipIcon.None;
+        icon.ShowBalloonTip(5000);
     }
 
     public void Dispose()

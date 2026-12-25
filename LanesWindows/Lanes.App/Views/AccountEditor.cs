@@ -17,6 +17,13 @@ sealed class AccountEditor : Window
     readonly TextBox note = new() { Padding = new Thickness(4) };
     readonly TextBlock folder = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
     readonly WrapPanel colors = new();
+    readonly CheckBox hidesFromTaskbar = new();
+    readonly CheckBox sharedCode = new();
+    readonly ComboBox idleQuit = new() { Width = 160, HorizontalAlignment = HorizontalAlignment.Left };
+    readonly TextBox dailyLimit = new() { Padding = new Thickness(4), Width = 80, HorizontalAlignment = HorizontalAlignment.Left };
+    readonly TextBox allowedFolders = new() { Padding = new Thickness(4), AcceptsReturn = true, Height = 60, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    readonly TextBox linkedFolders = new() { Padding = new Thickness(4), AcceptsReturn = true, Height = 60, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    readonly TextBox emailDomains = new() { Padding = new Thickness(4) };
     string? chosenFolder;
     bool monogramFollowsName;
 
@@ -24,7 +31,7 @@ sealed class AccountEditor : Window
     {
         Result = profile;
         Title = isNew ? L.T("NewAccount") : L.T("EditAccount");
-        Width = 440;
+        Width = 500;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -54,17 +61,37 @@ sealed class AccountEditor : Window
             colors.Children.Add(swatch);
         }
 
-        var form = new StackPanel { Margin = new Thickness(20) };
-        void Field(string label, UIElement control, string? hint = null)
+        hidesFromTaskbar.Content = L.S("Görev çubuğunda gösterme (yalnız Lanes'ten aç)", "Hide from the taskbar (open from Lanes only)");
+        hidesFromTaskbar.IsChecked = profile.HidesFromTaskbar;
+        sharedCode.Content = L.S("Claude Code için ana hesabın klasörünü paylaş", "Share the main account's Claude Code folder");
+        sharedCode.IsChecked = profile.UsesSharedClaudeCode;
+        sharedCode.IsEnabled = !profile.IsDefault;
+        idleQuit.Items.Add(new ComboBoxItem { Content = L.S("Kapatma", "Never"), Tag = 0 });
+        foreach (var m in IdleQuitPolicy.Choices) idleQuit.Items.Add(new ComboBoxItem { Content = IdleQuitPolicy.Describe(m), Tag = m });
+        idleQuit.SelectedIndex = Math.Max(0, Array.IndexOf(IdleQuitPolicy.Choices, profile.IdleQuitMinutes ?? 0) + 1);
+        dailyLimit.Text = profile.DailyLimitMinutes?.ToString() ?? "";
+        allowedFolders.Text = string.Join(Environment.NewLine, profile.AllowedFolders);
+        linkedFolders.Text = string.Join(Environment.NewLine, profile.LinkedFolders);
+        emailDomains.Text = string.Join(", ", profile.ExpectedEmailDomains);
+
+        var tabs = new TabControl { Margin = new Thickness(12, 12, 12, 0) };
+        var form = new StackPanel { Margin = new Thickness(10) };
+        var limits = new StackPanel { Margin = new Thickness(10) };
+        var folders = new StackPanel { Margin = new Thickness(10) };
+        tabs.Items.Add(new TabItem { Header = L.S("Genel", "General"), Content = form });
+        tabs.Items.Add(new TabItem { Header = L.S("Sınırlar", "Limits"), Content = limits });
+        tabs.Items.Add(new TabItem { Header = L.S("Klasörler ve kimlik", "Folders and identity"), Content = folders });
+        void Field(string label, UIElement control, string? hint = null, StackPanel? into = null)
         {
-            form.Children.Add(Ui.Text(label, 12, FontWeights.SemiBold));
+            var target = into ?? form;
+            if (label.Length > 0) target.Children.Add(Ui.Text(label, 12, FontWeights.SemiBold));
             if (control is FrameworkElement fe) fe.Margin = new Thickness(0, 4, 0, hint == null ? 12 : 2);
-            form.Children.Add(control);
+            target.Children.Add(control);
             if (hint != null)
             {
                 var h = Ui.Text(hint, 11, brush: (Brush)Application.Current.FindResource("Subtle"));
                 h.Margin = new Thickness(0, 0, 0, 12);
-                form.Children.Add(h);
+                target.Children.Add(h);
             }
         }
         Field(L.T("Name"), name);
@@ -91,15 +118,26 @@ sealed class AccountEditor : Window
             form.Children.Add(hint);
         }
 
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
+        Field("", hidesFromTaskbar, profile.IsDefault ? null : L.S("Pencere açık kalır; düğmesi görev çubuğundan kalkar.", "The window stays open; its button leaves the taskbar."), limits);
+        Field(L.S("Kullanılmazsa kapat", "Quit when unused for"), idleQuit, L.S("Öne gelmeyen ve boşta duran Claude kapanır, bellek boşalır.", "Claude quits when it is idle and not in front, freeing memory."), limits);
+        Field(L.S("Günlük süre sınırı (dakika)", "Daily time limit (minutes)"), dailyLimit, L.S("Bu hesabı bugün bu kadar kullanınca Lanes haber verir. Boş bırakırsan sınır yok.", "Lanes tells you when you've used this account this long today. Leave empty for no limit."), limits);
+        Field(L.S("Claude Code'un açılabileceği klasörler (her satıra bir tane)", "Folders Claude Code may open in (one per line)"), allowedFolders, L.S("Boşsa her klasör olur.", "Empty means any folder."), folders);
+        Field(L.S("Bağlı klasörler (her satıra bir tane)", "Linked folders (one per line)"), linkedFolders, L.S("Bu klasörlerdeki projeler bu hesapla açılır.", "Projects in these folders open with this account."), folders);
+        Field(L.S("Beklenen e-posta alan adları", "Expected email domains"), emailDomains, L.S("Örnek: sirket.com. Başka bir hesapla girersen Lanes uyarır.", "For example company.com. Lanes warns you when another account signs in."), folders);
+        Field("", sharedCode, null, folders);
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(12) };
         var cancel = Ui.Button(L.T("Cancel"), () => DialogResult = false);
         cancel.IsCancel = true;
         var save = Ui.Button(L.T("Save"), SaveAndClose, primary: true);
         save.IsDefault = true;
         buttons.Children.Add(cancel);
         buttons.Children.Add(save);
-        form.Children.Add(buttons);
-        Content = form;
+        var root = new DockPanel();
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        root.Children.Add(buttons);
+        root.Children.Add(tabs);
+        Content = root;
         Loaded += (_, _) => { name.Focus(); name.SelectAll(); };
     }
 
@@ -147,6 +185,14 @@ sealed class AccountEditor : Window
         Result.Email = string.IsNullOrWhiteSpace(email.Text) ? null : email.Text.Trim();
         Result.Note = string.IsNullOrWhiteSpace(note.Text) ? null : note.Text.Trim();
         Result.DefaultProjectFolder = chosenFolder;
+        Result.HidesFromTaskbar = hidesFromTaskbar.IsChecked == true;
+        Result.UsesSharedClaudeCode = !Result.IsDefault && sharedCode.IsChecked == true;
+        Result.IdleQuitMinutes = (idleQuit.SelectedItem as ComboBoxItem)?.Tag is int m && m > 0 ? m : null;
+        Result.DailyLimitMinutes = int.TryParse(dailyLimit.Text.Trim(), out var limit) && limit > 0 ? limit : null;
+        static List<string> Lines(string text) => text.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).Distinct().ToList();
+        Result.AllowedFolders = Lines(allowedFolders.Text);
+        Result.LinkedFolders = Lines(linkedFolders.Text);
+        Result.ExpectedEmailDomains = emailDomains.Text.Split(',', ';', ' ').Select(d => d.Trim()).Where(d => d.Length > 0).Distinct().ToList();
         Result.Color = colors.Children.OfType<RadioButton>().FirstOrDefault(r => r.IsChecked == true)?.Tag is ProfileColor c ? c : Result.Color;
         DialogResult = true;
     }

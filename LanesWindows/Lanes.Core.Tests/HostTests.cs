@@ -132,3 +132,17 @@ public class BrowserHostTests
         Assert.NotNull(back.Shortcuts.For(ShortcutTarget.Panel));
     }
 }
+
+public class ArgumentTests
+{
+    [Fact]
+    public void LinkMessagesRoundTrip()
+    {
+        var a = LanesArguments.Parse(["--link", "claude://new?q=a\tb"]) with { Source = "chrome.exe" };
+        var back = LanesArguments.FromMessage(a.ToMessage());
+        Assert.Equal("claude://new?q=a b", back.Link);
+        Assert.Equal("chrome.exe", back.Source);
+        Assert.Equal("lanes://show", LanesArguments.FromMessage(LanesArguments.Parse(["--lanes-url", "lanes://show"]).ToMessage()).LanesAddress);
+        Assert.Equal("x", LanesArguments.FromMessage("open x").OpenProfileId);
+    }
+}

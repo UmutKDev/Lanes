@@ -6,9 +6,9 @@ namespace Lanes.App.Platform;
 /// <summary>Opens Claude Code with an account: in Windows Terminal when it is there, else in a PowerShell window.</summary>
 static class Terminal
 {
-    public static void OpenClaudeCode(Profile profile, ProfilePaths paths, string? folder)
+    public static void OpenClaudeCode(Profile profile, ProfilePaths paths, string? folder, IReadOnlyList<string>? claudeArguments = null)
     {
-        var script = ClaudeCodeCommand.PowerShellScript(profile, paths, folder);
+        var script = ClaudeCodeCommand.PowerShellScript(profile, paths, folder, claudeArguments);
         var powershell = FindOnPath("pwsh.exe") ?? "powershell.exe";
         var wt = FindOnPath("wt.exe")
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "wt.exe");

@@ -52,6 +52,8 @@ public sealed record ClaudeLink(string Url, LinkClass Class, LinkKind? Kind, str
                 : new(url, LinkClass.Unknown, null, null),
             "cowork" => new(url, LinkClass.Routable, LinkKind.Cowork, null),
             "settings" => new(url, LinkClass.Routable, LinkKind.Settings, null),
+            // A chat or project page belongs to one account, so it follows the "resume" choice. A bare "chat" is unknown.
+            "chat" or "project" => segments.Count > 1 ? new(url, LinkClass.Routable, LinkKind.Resume, null) : new(url, LinkClass.Unknown, null, null),
             _ => new(url, LinkClass.Unknown, null, null),
         };
     }
