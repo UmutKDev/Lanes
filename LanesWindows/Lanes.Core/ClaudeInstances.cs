@@ -1,7 +1,16 @@
 namespace Lanes.Core;
 
 /// <summary>A running <c>claude.exe</c> as Windows reports it.</summary>
-public sealed record ClaudeProcess(int Pid, string CommandLine);
+public sealed record ClaudeProcess(int Pid, string CommandLine, string? ExecutablePath = null, int ParentPid = 0)
+{
+    /// <summary>
+    /// Whether this is the Claude desktop app. Claude Code's own CLI is also
+    /// named <c>claude.exe</c>; it lives outside the app's install folder.
+    /// </summary>
+    public bool IsDesktopApp => ExecutablePath is not { } path
+        || path.Contains(@"\AnthropicClaude\", StringComparison.OrdinalIgnoreCase)
+        || path.Contains(@"\WindowsApps\Claude_", StringComparison.OrdinalIgnoreCase);
+}
 
 /// <summary>A running Claude main process and the account it belongs to.</summary>
 public sealed record RunningInstance(string ProfileId, int Pid, string? DataDirectory);
@@ -20,10 +29,14 @@ public static class ClaudeInstances
     public static List<RunningInstance> Match(IEnumerable<ClaudeProcess> processes, ProfileLibrary library, ProfilePaths paths)
     {
         var result = new List<RunningInstance>();
-        foreach (var process in processes)
+        var mains = processes.Where(p => p.IsDesktopApp && !CommandLine.Split(p.CommandLine).Skip(1)
+            .Any(a => a.StartsWith("--type=", StringComparison.OrdinalIgnoreCase) || a.StartsWith("--squirrel", StringComparison.OrdinalIgnoreCase))).ToList();
+        var mainPids = mains.Select(p => p.Pid).ToHashSet();
+        foreach (var process in mains)
         {
+            // A main process started by another one (a relaunch or a hand-off) belongs to its parent.
+            if (process.ParentPid != 0 && mainPids.Contains(process.ParentPid)) continue;
             var args = CommandLine.Split(process.CommandLine);
-            if (args.Skip(1).Any(a => a.StartsWith("--type=", StringComparison.OrdinalIgnoreCase))) continue;
             var dataDir = CommandLine.SwitchValue(args, UserDataDirSwitch);
             Profile? owner;
             if (string.IsNullOrWhiteSpace(dataDir))

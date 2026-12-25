@@ -12,13 +12,13 @@ static class ClaudeProcesses
         var result = new List<ClaudeProcess>();
         try
         {
-            using var searcher = new ManagementObjectSearcher("SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name = 'claude.exe'");
+            using var searcher = new ManagementObjectSearcher("SELECT ProcessId, ParentProcessId, CommandLine, ExecutablePath FROM Win32_Process WHERE Name = 'claude.exe'");
             foreach (var item in searcher.Get())
             {
                 using (item)
                 {
                     if (item["CommandLine"] is string line && item["ProcessId"] is uint pid)
-                        result.Add(new ClaudeProcess((int)pid, line));
+                        result.Add(new ClaudeProcess((int)pid, line, item["ExecutablePath"] as string, item["ParentProcessId"] is uint parent ? (int)parent : 0));
                 }
             }
         }

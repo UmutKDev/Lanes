@@ -78,6 +78,7 @@ static class SelfTest
                 Ok = ok,
                 ReopenKeepsOneCopy = reopenedMakesNoNewCopy,
                 Running = controller.Running,
+                Processes = ClaudeProcesses.List().Select(p => new { p.Pid, p.ParentPid, p.ExecutablePath, CommandLine = p.CommandLine.Length > 300 ? p.CommandLine[..300] : p.CommandLine }),
                 Accounts = accounts,
                 ClaudeCodeScript = ClaudeCodeCommand.PowerShellScript(work, paths, null),
             }, new JsonSerializerOptions { WriteIndented = true }));

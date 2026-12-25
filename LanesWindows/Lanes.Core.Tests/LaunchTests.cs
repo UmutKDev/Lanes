@@ -61,6 +61,9 @@ public class LaunchTests
             new ClaudeProcess(11, $"\"{exe}\" --type=renderer --user-data-dir=\"C:\\Users\\u\\AppData\\Roaming\\Claude\""),
             new ClaudeProcess(12, $"\"{exe}\" --user-data-dir=\"C:\\Users\\U\\AppData\\Roaming\\Claude-Lanes-11111111-2222-3333-4444-555555555555\\\""),
             new ClaudeProcess(13, $"\"{exe}\" --user-data-dir=\"C:\\Someone\\Else\""),
+            new ClaudeProcess(14, "claude.exe --print", @"C:\Users\u\AppData\Roaming\Claude\claude-code\2.1.0\claude.exe"),
+            new ClaudeProcess(15, $"\"{exe}\" ", exe, ParentPid: 10),
+            new ClaudeProcess(16, $"\"{exe}\" --squirrel-firstrun", exe),
         };
         var running = ClaudeInstances.Match(processes, library, Paths);
         Assert.Equal(2, running.Count);
