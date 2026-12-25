@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Lanes.App.Platform;
 using Lanes.Core;
@@ -166,15 +167,16 @@ static class SelfTest
             await Task.Delay(400);
         }
 
-        var window = new MainWindow(controller) { Width = 1120, Height = 740 };
+        // A window that opens behind another program looks active to itself but gets no keys. A click brings it forward, as a user would.
+        var window = new MainWindow(controller) { Width = 1120, Height = 740, Topmost = true, WindowStartupLocation = System.Windows.WindowStartupLocation.Manual, Left = 0, Top = 0 };
         window.Show();
-        window.Activate();
-        Native.SetForegroundWindow(new System.Windows.Interop.WindowInteropHelper(window).Handle);
-        await Task.Delay(600);
+        await Task.Delay(400);
+        await Click(window.PointToScreen(new System.Windows.Point(500, 16)));
         Page? Shown() => Preview.Inside<Page>(window).FirstOrDefault();
-        if (!window.IsActive) { log("Keyboard: Windows doesn't let the test have the keyboard, skipped"); window.Close(); return true; }
+        Check("the window is in front", InFront(window));
 
-        foreach (var key in MainWindow.PageKeys)
+        // The window opens with the first page and without a focused control, so that page comes last.
+        foreach (var key in MainWindow.PageKeys.Skip(1).Append(MainWindow.PageKeys[0]))
         {
             window.ShowPage(key);
             await Task.Delay(300);
@@ -182,9 +184,9 @@ static class SelfTest
         }
         window.ShowPage("settings");
         await Task.Delay(300);
-        await Type("{END}");
+        var first = System.Windows.Input.Keyboard.FocusedElement;
         await Type("{TAB}{TAB}{TAB}");
-        Check("Tab stays in the window", window.IsKeyboardFocusWithin);
+        Check("Tab moves on in the window", window.IsKeyboardFocusWithin && System.Windows.Input.Keyboard.FocusedElement != first);
 
         // A dialog holds up what opens it, so the keys come from the outside.
         _ = window.Dispatcher.BeginInvoke(window.AddAccount);
@@ -195,7 +197,42 @@ static class SelfTest
         await Type("{ESC}");
         Check("Esc closes the dialog", !window.OwnedWindows.OfType<AddAccountDialog>().Any());
         window.Close();
+
+        // The search opens over another program and has the keyboard at once.
+        var claude = controller.Library.Profiles.SelectMany(controller.WindowsOf).First(Native.IsMainWindow);
+        Native.BringForward(claude);
+        await Task.Delay(400);
+        Native.GetWindowRect(claude, out var place);
+        await Click(new System.Windows.Point((place.Left + place.Right) / 2, place.Top + 20));
+        Check("Claude is in front", Native.GetForegroundWindow() == claude);
+        CommandPalette? palette = null;
+        using (var hotkeys = new Hotkeys(_ => { palette = new CommandPalette(controller, _ => { }); palette.Show(); palette.Activate(); }))
+        {
+            var bindings = new ShortcutBindings();
+            bindings.Set(ShortcutBindings.Defaults().For(ShortcutTarget.Palette), ShortcutTarget.Palette);
+            Check("the shortcut is free", hotkeys.Apply(bindings).Count == 0);
+            await Type("^% ");
+            await Task.Delay(400);
+            Check("the shortcut opens the search in front", palette != null && InFront(palette));
+            await Type("privacy");
+            Check("the search takes what is typed", System.Windows.Input.Keyboard.FocusedElement is System.Windows.Controls.TextBox { Text: "privacy" });
+            await Type("{ESC}");
+            Check("Esc closes the search", palette is { IsVisible: false });
+        }
         return ok;
+    }
+
+    static bool InFront(System.Windows.Window window) => Native.GetForegroundWindow() == new System.Windows.Interop.WindowInteropHelper(window).Handle;
+
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
+
+    static async Task Click(System.Windows.Point at)
+    {
+        SetCursorPos((int)at.X, (int)at.Y);
+        mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+        await Task.Delay(600);
     }
 
     /// <summary>Shows a real Claude in the single window and looks whether it lies over the content area.</summary>
