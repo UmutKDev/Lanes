@@ -209,9 +209,11 @@ sealed class SingleWindow : Window
             var (left, top) = (lanes.Left + now.Left - place.Left, lanes.Top + now.Top - place.Top);
             var (right, bottom) = (lanes.Right + now.Right - place.Right, lanes.Bottom + now.Bottom - place.Bottom);
             // Claude may stand right at the edge. The strip and the accounts around it must stay on the screen.
-            var area = System.Windows.Forms.Screen.FromHandle(hwnd).WorkingArea;
-            top = Math.Max(top, area.Top);
-            if (Native.VisibleRect(hwnd).Left >= area.Left) left = Math.Max(left, area.Left);
+            var (area, seen) = (System.Windows.Forms.Screen.FromHandle(hwnd).WorkingArea, Native.VisibleRect(hwnd));
+            var (x, y) = (seen.Left >= area.Left ? Math.Max(0, area.Left - left) : 0, seen.Top >= area.Top ? Math.Max(0, area.Top - top) : 0);
+            (left, top) = (left + x, top + y);
+            // Only moved: Lanes keeps its size. Resized or snapped to a side: the other edges stay where they are.
+            if (now.Right - now.Left == place.Right - place.Left && now.Bottom - now.Top == place.Bottom - place.Top) (right, bottom) = (right + x, bottom + y);
             Native.SetWindowPos(own, IntPtr.Zero, left, top, right - left, bottom - top, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
         }
         Pin();

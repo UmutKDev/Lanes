@@ -14,7 +14,9 @@ sealed class AccountPage(MainWindow window, string id) : Page(window)
 
     public override void ShowPart(string name)
     {
-        if (Enum.TryParse<Part>(name, ignoreCase: true, out var chosen)) part = chosen;
+        if (!Enum.TryParse<Part>(name, ignoreCase: true, out var chosen) || chosen == part) return;
+        part = chosen;
+        StartAtTop();
     }
 
     void Edit(Action<Profile> change) => Controller.Edit(id, change);
@@ -167,8 +169,8 @@ sealed class AccountPage(MainWindow window, string id) : Page(window)
         UIElement allowed = account.AllowedFolders.Count == 0
             ? Ui.Card(Ui.Text(L.S("Liste boş, bu yüzden Claude Code her klasörde açılabilir.", "The list is empty, so Claude Code may open in any folder."), "Body", "T2", wrap: true))
             : Ui.Rows(account.AllowedFolders.Select(path => Ui.Row(PathTitles(WindowsPath.FileName(path), path, true),
-                Ui.Line(2, Ui.IconButton("folderOpen", L.S("Klasörü göster", "Show the folder"), () => Controller.ShowFolder(path)),
-                    Ui.IconButton("dismiss", L.S("Listeden çıkar", "Remove from the list"), () => Edit(p => p.AllowedFolders.Remove(path)))).AtEdge(),
+                Ui.Line(2, Ui.IconButton("folderOpen", L.S("Klasörü göster", "Show the folder"), () => Controller.ShowFolder(path)).Named(L.S($"{WindowsPath.FileName(path)}, klasörü göster", $"{WindowsPath.FileName(path)}, show the folder")),
+                    Ui.IconButton("dismiss", L.S("Listeden çıkar", "Remove from the list"), () => Edit(p => p.AllowedFolders.Remove(path))).Named(L.S($"{WindowsPath.FileName(path)}, listeden çıkar", $"{WindowsPath.FileName(path)}, remove from the list"))).AtEdge(),
                 new Glyph("folder", 20, "T2"))));
         return Ui.Stack(24, Ui.Group("Claude Code", code),
             Ui.Group(L.S("İzinli klasörler", "Allowed folders"), allowed, L.S("Claude Code bu hesapla yalnız bu klasörlerde ve alt klasörlerinde açılır.", "With this account Claude Code opens only in these folders and the folders inside them."), add));
@@ -191,7 +193,7 @@ sealed class AccountPage(MainWindow window, string id) : Page(window)
         var domains = Ui.Input(string.Join(", ", account.ExpectedEmailDomains), L.S("sirket.com", "company.com"),
             text => Edit(p => p.ExpectedEmailDomains = text.Split(',', ';', ' ').Select(d => d.Trim()).Where(d => d.Length > 0).Distinct().ToList()), field, L.S("Beklenen alan adı", "Expected domain"));
         var yours = Ui.Rows(
-            Ui.Row(L.S("E-posta", "Email"), L.S("Hesapları ayırt etmen için. Lanes bu adrese bir şey göndermez.", "To tell accounts apart. Lanes never sends anything to it."), email),
+            Ui.Row(L.S("E-posta", "Email"), L.S("Hesapları ayırt etmen için. Lanes bu adrese bir şey göndermez.", "To tell accounts apart. Lanes sends nothing to it."), email),
             Ui.Row(L.S("Beklenen alan adı", "Expected domain"), L.S("Claude Code'a başka bir adresle giriş yapılmışsa Lanes uyarır.", "Lanes warns you when Claude Code is signed in with another address."), domains));
 
         var code = ClaudeCodeAccount.Read(Controller.Paths.ClaudeCodeAccountFile(account));
@@ -216,7 +218,7 @@ sealed class AccountPage(MainWindow window, string id) : Page(window)
     {
         var paths = Controller.Paths;
         UIElement FolderRow(string title, string path, string icon) => Ui.Row(PathTitles(title, path, true),
-            Ui.Button(L.S("Klasörü göster", "Show the folder"), () => Controller.ShowFolder(path, ours: true), small: true), new Glyph(icon, 20, "T2"));
+            Ui.Button(L.S("Klasörü göster", "Show the folder"), () => Controller.ShowFolder(path, ours: true), small: true).Named(L.S($"{title}, klasörü göster", $"{title}, show the folder")), new Glyph(icon, 20, "T2"));
         var folders = Ui.Rows(
             FolderRow(L.S("Claude uygulaması", "Claude app"), paths.EffectiveDesktopDataDirectory(account), "desktop"),
             FolderRow("Claude Code", paths.EffectiveClaudeCodeConfigDirectory(account), "terminal"));
@@ -328,7 +330,7 @@ sealed class ArchivePage(MainWindow window) : Page(window)
     {
         var rows = Controller.Library.ArchivedProfiles.Select(account => Ui.Row(
             Ui.Titles(account.Name, account.Email ?? account.Note),
-            Ui.Line(8, Ui.Button(L.S("Geri al", "Bring back"), () => Controller.SetArchived(account, false), small: true),
+            Ui.Line(8, Ui.Button(L.S("Geri al", "Bring back"), () => Controller.SetArchived(account, false), small: true).Named(L.S($"{account.Name}, geri al", $"{account.Name}, bring back")),
                 Ui.IconButton("trash", L.S($"{Format.Account(account.Name, "ını")} sil", $"Delete {account.Name}"), () => Shell.DeleteAccount(account))).AtEdge(),
             new AccountBadge(account, 32), minHeight: 56));
         return Frame(L.S("Arşiv", "Archive"), L.S("Klasörleri ve girişleri durur, istediğin zaman geri alırsın.", "They keep their folders and sign-in. Bring one back at any time."), null, Ui.Rows(rows));

@@ -134,7 +134,7 @@ sealed class MainWindow : Window
         sidebar.Refresh();
         page.Shown();
         // The control that had the keyboard may have gone with the old page.
-        if (isNew && !keepsFocus) Dispatcher.BeginInvoke(DispatcherPriority.Input, () => { if (layer.Child == page && !page.IsKeyboardFocusWithin) page.FocusFirst(); });
+        if (isNew && !keepsFocus) Dispatcher.BeginInvoke(DispatcherPriority.Input, () => { if (layer.Child == page && !page.IsKeyboardFocusWithin) page.TakeFocus(); });
     }
 
     void GoBack()
@@ -170,8 +170,10 @@ sealed class MainWindow : Window
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (!e.Handled && Keyboard.Modifiers == ModifierKeys.None) e.Handled = (layer.Child as Page)?.Scroll(e.Key) == true;
+        if (!e.Handled && Keyboard.Modifiers == ModifierKeys.None) e.Handled = ScrollPage(e.Key);
     }
+
+    public bool ScrollPage(Key key) => (layer.Child as Page)?.Scroll(key) == true;
 
     public void OpenPalette() => Controller.Fire(ShortcutTarget.Palette);
 

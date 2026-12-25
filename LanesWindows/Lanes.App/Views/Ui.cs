@@ -366,14 +366,14 @@ static class Ui
             void Show(string icon, string title, string? brush)
             {
                 button.Content = new Glyph(icon, 16, brush);
-                button.Tip(title).Named(title);
+                button.Tip(title).Named($"{text}, {title}");
             }
             Show("check", L.S("Kopyalandı", "Copied"), "Ok");
             var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1.6) };
             timer.Tick += (_, _) => { timer.Stop(); Show("copy", L.S("Kopyala", "Copy"), null); };
             timer.Start();
         });
-        return button;
+        return button.Named($"{text}, {L.S("Kopyala", "Copy")}");
     }
 
     /// <summary>The "…" button of a row, tile or header.</summary>

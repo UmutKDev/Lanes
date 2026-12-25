@@ -48,6 +48,7 @@ sealed class SessionsPage(MainWindow window) : Page(window)
         account = part;
         search = "";
         shown = Step;
+        StartAtTop();
     }
 
     public override bool FocusSearch()
@@ -202,7 +203,8 @@ sealed class SessionsPage(MainWindow window) : Page(window)
                 search = "";
                 account = null;
                 Rebuild();
-                FocusSearch();
+                // Later than the build itself gives the keyboard its place, or that would take the cursor out again.
+                Dispatcher.BeginInvoke(DispatcherPriority.Background, () => FocusSearch());
             }));
     }
 

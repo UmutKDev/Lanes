@@ -66,6 +66,13 @@ sealed partial class AppController
             var look = Task.Run(() => ClaudeCodeSessionList.ProjectPath(folderName, name => foldersIn.GetOrAdd(name, FoldersIn)));
             if (look.Wait(TimeSpan.FromSeconds(1.5))) return projectPaths[folderName] = look.Result;
             silentDrives[drive] = now;
+            // A disk that only had to wake up still answers, and then it counts again.
+            look.ContinueWith(late =>
+            {
+                if (late.Result == null) return;
+                lock (projectPaths) { projectPaths[folderName] = late.Result; silentDrives.Remove(drive); }
+                ForgetSessions();
+            }, TaskContinuationOptions.OnlyOnRanToCompletion);
             return null;
         }
     }

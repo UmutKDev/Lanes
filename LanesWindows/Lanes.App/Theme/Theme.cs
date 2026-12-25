@@ -284,7 +284,9 @@ static class HighContrast
             brush.Freeze();
             foreach (var key in keys) d[key] = brush;
         }
-        Put(SystemColors.WindowColor, "WindowBackground", "Layer", "Card", "Sub", "Pop", "Field", "Seg", "Stage", "OkSoft", "WarnSoft", "BadSoft", "InfoSoft", "Today");
+        Put(SystemColors.WindowColor, "WindowBackground", "Layer", "Card", "Sub", "Pop", "Field", "Seg", "Stage", "OkSoft", "WarnSoft", "BadSoft", "InfoSoft");
+        // Over the lines of the timesheet, which have to go on through it.
+        Put(System.Windows.Media.Colors.Transparent, "Today");
         Put(SystemColors.WindowTextColor, "T1", "T2", "T3", "LayerLine", "CardLine", "Hair", "PopLine", "SegLine", "SwOff", "FieldEdge", "Ok", "OkDot", "OkLine", "Warn", "WarnLine", "Bad", "BadLine", "Info", "InfoLine", "Thumb", "Stub");
         Put(SystemColors.HighlightColor, "Acc", "AccH", "AccP", "SegOn", "Selection", "BadFill", "BadFillH");
         Put(SystemColors.HighlightTextColor, "AccT", "Knob", "SegOnT", "BadFillT");

@@ -24,6 +24,17 @@ sealed class Sidebar(MainWindow window) : LiveView
         Rebuild();
     }
 
+    /// <summary>Keys that scroll belong to the page that was just chosen here.</summary>
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        base.OnPreviewKeyDown(e);
+        if (Keyboard.Modifiers != ModifierKeys.None) return;
+        if (window.ScrollPage(e.Key)) e.Handled = true;
+        // The list scrolls by itself, so its viewer would keep the arrow keys from the rows above and below it.
+        else if (e.Key is Key.Up or Key.Down && Keyboard.FocusedElement is UIElement at
+            && at.PredictFocus(e.Key == Key.Up ? FocusNavigationDirection.Up : FocusNavigationDirection.Down) is UIElement next && IsAncestorOf(next)) { next.Focus(); e.Handled = true; }
+    }
+
     protected override UIElement Build()
     {
         var top = new StackPanel();

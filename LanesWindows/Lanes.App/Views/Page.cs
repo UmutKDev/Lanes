@@ -16,6 +16,7 @@ namespace Lanes.App;
 abstract class LiveView : ContentControl
 {
     bool pending;
+    bool startsAtTop;
     int quiet;
     DispatcherTimer? retry;
 
@@ -56,16 +57,25 @@ abstract class LiveView : ContentControl
     {
         pending = false;
         retry?.Stop();
+        fromTop |= startsAtTop;
+        startsAtTop = false;
         var offsets = Scrollers().Select(s => s.VerticalOffset).ToList();
         var focus = Focused();
         Content = Build();
         if (!fromTop && offsets.Any(o => o > 0))
         {
+            void Restore() { foreach (var (viewer, offset) in Scrollers().Zip(offsets)) viewer.ScrollToVerticalOffset(offset); }
             UpdateLayout();
-            foreach (var (viewer, offset) in Scrollers().Zip(offsets)) viewer.ScrollToVerticalOffset(offset);
+            Restore();
+            // A page that is built while it is being measured has its viewers only after that.
+            void Once(object? sender, EventArgs e) { LayoutUpdated -= Once; Restore(); }
+            if (!Scrollers().Any()) LayoutUpdated += Once;
         }
         if (focus != null) Dispatcher.BeginInvoke(DispatcherPriority.Input, () => InPlace(() => Focus(focus)));
     }
+
+    /// <summary>The next build shows something else, such as another tab, so it starts at its top.</summary>
+    protected void StartAtTop() => startsAtTop = true;
 
     /// <summary>Gives a control the keyboard back without scrolling to it: the user may be reading elsewhere by now.</summary>
     protected void InPlace(Action focus)
@@ -107,7 +117,7 @@ abstract class LiveView : ContentControl
     // MARK: The keyboard's place
 
     /// <summary>The focused control: the way down to it from this view as child numbers, and what it is.</summary>
-    sealed record Place(List<int> Path, Type Type, string Name)
+    sealed record Place(List<int> Path, Type Type, string Name, (int Start, int Length)? Cursor)
     {
         public bool IsAt(Control control) => control.GetType() == Type && AutomationProperties.GetName(control) == Name;
     }
@@ -124,7 +134,7 @@ abstract class LiveView : ContentControl
             path.Insert(0, Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(parent)).First(i => VisualTreeHelper.GetChild(parent, i) == at));
             at = parent;
         }
-        return new Place(path, control.GetType(), AutomationProperties.GetName(control));
+        return new Place(path, control.GetType(), AutomationProperties.GetName(control), control is TextBox box ? (box.SelectionStart, box.SelectionLength) : null);
     }
 
     /// <summary>
@@ -133,13 +143,23 @@ abstract class LiveView : ContentControl
     /// </summary>
     void Focus(Place place)
     {
-        DependencyObject? at = this;
-        foreach (var index in place.Path) at = at != null && index < VisualTreeHelper.GetChildrenCount(at) ? VisualTreeHelper.GetChild(at, index) : null;
-        var control = at as Control;
+        // The way down to it, as far as there still is one.
+        var way = new List<DependencyObject> { this };
+        foreach (var index in place.Path)
+        {
+            if (index >= VisualTreeHelper.GetChildrenCount(way[^1])) break;
+            way.Add(VisualTreeHelper.GetChild(way[^1], index));
+        }
+        var control = way.Count > place.Path.Count ? way[^1] as Control : null;
         if (control == null || !place.IsAt(control)) control = Find<Control>(this).FirstOrDefault(place.IsAt) ?? control;
-        if (control != null && CanFocus(control)) GiveFocus(control);
-        else FocusFirst();
+        if (control == null || !CanFocus(control)) control = Enumerable.Reverse(way).SkipLast(1).SelectMany(Find<Control>).FirstOrDefault(c => c is not TextBoxBase && c.IsTabStop && CanFocus(c));
+        if (control == null) { FocusFirst(); return; }
+        GiveFocus(control);
+        if (control is TextBox box && place.Cursor is var (start, length)) box.Select(Math.Min(start, box.Text.Length), length);
     }
+
+    /// <summary>For a page that comes to the front: it takes the keyboard and stays where it was scrolled to.</summary>
+    public void TakeFocus() => InPlace(FocusFirst);
 
     /// <summary>Puts the keyboard on the first control that can be used. Not on a text field, because a view waits with its changes while there is a cursor in it.</summary>
     public void FocusFirst()
@@ -169,6 +189,18 @@ abstract class LiveView : ContentControl
     }
 }
 
+/// <summary>Leaves the keys that scroll a page to the window, which scrolls the page in front wherever the keyboard is.</summary>
+sealed class Scroller : ScrollViewer
+{
+    public Scroller() => SetResourceReference(StyleProperty, typeof(ScrollViewer));
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers == ModifierKeys.None && e.Key is Key.Home or Key.End) return;
+        base.OnKeyDown(e);
+    }
+}
+
 /// <summary>A page of the main window.</summary>
 abstract class Page(MainWindow window) : LiveView
 {
@@ -188,7 +220,7 @@ abstract class Page(MainWindow window) : LiveView
     /// <summary>Scrolls for a key that no control wanted. In the content that happens by itself, but not from the page's header.</summary>
     public bool Scroll(Key key)
     {
-        if (Find<ScrollViewer>(this).FirstOrDefault(s => s.TemplatedParent == null && s.ScrollableHeight > 0) is not { } viewer) return false;
+        if (Find<ScrollViewer>(this).FirstOrDefault(s => s.TemplatedParent is null or ListBox && s.ScrollableHeight > 0) is not { } viewer) return false;
         switch (key)
         {
             case Key.PageUp: viewer.PageUp(); break;
@@ -233,7 +265,7 @@ abstract class Page(MainWindow window) : LiveView
         else
         {
             if (content is FrameworkElement fe) fe.VerticalAlignment = VerticalAlignment.Top;
-            dock.Children.Add(new ScrollViewer { Content = Column(content, new Thickness(Edge, tabs == null ? 2 : 20, Edge, 32)), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false });
+            dock.Children.Add(new Scroller { Content = Column(content, new Thickness(Edge, tabs == null ? 2 : 20, Edge, 32)), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false });
         }
         return dock;
     }

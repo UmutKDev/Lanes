@@ -23,6 +23,7 @@ sealed class TimesheetPage(MainWindow window) : Page(window)
 
     /// <summary>The Monday of the week that is shown. Null is the current week, also after midnight on Sunday.</summary>
     DateTime? chosen;
+    Button? back, forth;
 
     /// <summary>How far the days are scrolled sideways in a narrow window. Null until the user scrolls.</summary>
     double? across;
@@ -45,10 +46,17 @@ sealed class TimesheetPage(MainWindow window) : Page(window)
         var sheet = Sheet(week);
         var used = sheet.UsedAccounts.ToList();
 
-        void Go(DateTime day) { Choose(day); Rebuild(); }
+        void Go(DateTime day)
+        {
+            Choose(day);
+            Rebuild();
+            // At either end the arrow that was pressed is switched off. The other arrow takes the keyboard, not "Bu hafta", which would leave the end again.
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () => { if (back is { IsEnabled: false }) forth!.Focus(); else if (forth is { IsEnabled: false }) back!.Focus(); });
+        }
         var before = Ui.IconButton("chevL", L.S("Önceki hafta", "Previous week"), () => Go(week.AddDays(-7)), 30);
         var now = Ui.Button(L.S("Bu hafta", "This week"), () => Go(DateTime.Today));
         var after = Ui.IconButton("chevR", L.S("Sonraki hafta", "Next week"), () => Go(week.AddDays(7)), 30);
+        (back, forth) = (before, after);
         before.IsEnabled = week > FirstWeek;
         now.IsEnabled = after.IsEnabled = week < ThisWeek;
         var save = Ui.Button(L.S("CSV olarak kaydet…", "Save as CSV…"), () => SaveCsv(sheet), icon: "download");

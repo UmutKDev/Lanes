@@ -16,7 +16,9 @@ sealed class SettingsPage(MainWindow window) : Page(window)
 
     public override void ShowPart(string name)
     {
-        if (Enum.TryParse<Part>(name, ignoreCase: true, out var chosen)) part = chosen;
+        if (!Enum.TryParse<Part>(name, ignoreCase: true, out var chosen) || chosen == part) return;
+        part = chosen;
+        StartAtTop();
     }
 
     void Save(Action<LanesSettings> change)

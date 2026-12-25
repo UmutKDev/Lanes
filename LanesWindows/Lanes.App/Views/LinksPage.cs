@@ -28,7 +28,9 @@ sealed class LinksPage(MainWindow window) : Page(window)
 
     public override void ShowPart(string name)
     {
-        if (Enum.TryParse<Part>(name, ignoreCase: true, out var chosen)) part = chosen;
+        if (!Enum.TryParse<Part>(name, ignoreCase: true, out var chosen) || chosen == part) return;
+        part = chosen;
+        StartAtTop();
     }
 
     /// <summary>Builds for the width there is before anything is drawn, so that a narrow window never shows the wide layout.</summary>
@@ -354,7 +356,7 @@ sealed class LinkRuleDialog : Dialog
         programs = Ui.Input(string.Join(", ", rule.SourceApps), L.S("Örneğin slack.exe", "Such as slack.exe"), name: L.S("Program", "Program"));
         programsError = new FieldError(programs);
         var pick = Ui.MenuButton(L.S("Seç", "Choose"), ProgramMenu);
-        var program = new DockPanel { Children = { pick.Margin(8).Docked(Dock.Right), programs } };
+        var program = new Grid { ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } }, Children = { programs, pick.Margin(8).At(1) } };
 
         var boxes = new Grid { ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition(), new ColumnDefinition() }, RowDefinitions = { new RowDefinition { Height = new GridLength(26) }, new RowDefinition { Height = new GridLength(26) } }, Margin = new Thickness(0, -2, 0, -2) };
         foreach (var kind in Enum.GetValues<LinkKind>())
