@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -47,42 +48,28 @@ public sealed class ClaudeCodeSessionList
 
     /// <summary>
     /// The project path a folder name stands for. Claude Code turns every
-    /// character but letters and digits into '-', so <c>C:\Users\u\my app</c>
-    /// becomes <c>C--Users-u-my-app</c>. The name alone is ambiguous, so the
-    /// path is rebuilt piece by piece from folders that exist.
+    /// character but English letters and digits into '-', so
+    /// <c>C:\Users\u\Müşteri işleri</c> becomes <c>C--Users-u-M--teri-i-leri</c>.
+    /// The name alone is ambiguous, so the path is found by walking down the
+    /// folders that exist.
     /// </summary>
-    public static string? ProjectPath(string folderName, Func<string, bool> exists)
+    /// <param name="folders">The names of the folders in a folder.</param>
+    public static string? ProjectPath(string folderName, Func<string, IEnumerable<string>> folders)
     {
-        var match = Regex.Match(folderName, "^([A-Za-z])--(.*)$");
-        if (!match.Success) return null;
-        var root = char.ToUpperInvariant(match.Groups[1].Value[0]) + ":\\";
-        var rest = match.Groups[2].Value;
-        if (rest.Length == 0) return root;
-        var parts = rest.Split('-');
-        if (parts.Length > 24) return null;
-        var path = root;
-        var index = 0;
-        while (index < parts.Length)
+        if (!Regex.IsMatch(folderName, "^[A-Za-z]--")) return null;
+        return Walk(char.ToUpperInvariant(folderName[0]) + ":\\", folderName[3..]);
+
+        string? Walk(string path, string rest)
         {
-            (string Name, int End)? best = null;
-            for (var next = index + 1; next <= parts.Length; next++)
-            {
-                var pieces = parts[index..next];
-                var candidates = new List<string> { string.Join('-', pieces) };
-                foreach (var joiner in new[] { " ", ".", "_" })
-                {
-                    candidates.Add(string.Join(joiner, pieces));
-                    for (var cut = 1; cut < pieces.Length; cut++)
-                        candidates.Add(string.Join('-', pieces[..cut]) + joiner + string.Join('-', pieces[cut..]));
-                }
-                var found = candidates.Distinct().FirstOrDefault(c => exists(WindowsPath.Join(path, c)));
-                if (found != null) best = (found, next);
-            }
-            if (best is not { } b) return null;
-            path = WindowsPath.Join(path, b.Name);
-            index = b.End;
+            if (rest.Length == 0) return path;
+            // The longest name first: "my app" before "my" for "my-app".
+            var steps = folders(path).Select(name => (Name: name, Coded: FolderName(name)))
+                .Where(f => f.Coded.Length > 0 && rest.StartsWith(f.Coded, StringComparison.OrdinalIgnoreCase) && (rest.Length == f.Coded.Length || rest[f.Coded.Length] == '-'))
+                .OrderByDescending(f => f.Coded.Length).ThenByDescending(f => f.Name.Equals(f.Coded, StringComparison.OrdinalIgnoreCase));
+            foreach (var (name, coded) in steps)
+                if (Walk(WindowsPath.Join(path, name), rest.Length == coded.Length ? "" : rest[(coded.Length + 1)..]) is { } found) return found;
+            return null;
         }
-        return path;
     }
 
     /// <summary>Claude Code's folder name for a project path.</summary>
@@ -200,27 +187,18 @@ public static class DesktopSessionHandoff
 
     public sealed record Record(string Path, byte[] Data, JsonObject Object);
 
-    static IEnumerable<(string Path, byte[] Data)> Records(string dataDirectory)
+    static List<string> RecordFiles(string dataDirectory)
     {
         var root = Path.Combine(dataDirectory, RecordsFolderName);
-        if (!Directory.Exists(root)) yield break;
-        var read = 0;
-        IEnumerable<string> files;
-        try { files = Directory.EnumerateFiles(root, RecordPrefix + "*.json", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden, MaxRecursionDepth = 3 }).ToList(); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { yield break; }
-        foreach (var file in files)
-        {
-            if (read >= MaxRecordCount) yield break;
-            byte[] data;
-            try
-            {
-                if (new FileInfo(file).Length > MaxRecordSize) continue;
-                data = File.ReadAllBytes(file);
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
-            read++;
-            yield return (file, data);
-        }
+        if (!Directory.Exists(root)) return [];
+        try { return Directory.EnumerateFiles(root, RecordPrefix + "*.json", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden, MaxRecursionDepth = 3 }).Take(MaxRecordCount).ToList(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
+    }
+
+    static byte[]? ReadRecord(string file)
+    {
+        try { return new FileInfo(file).Length > MaxRecordSize ? null : File.ReadAllBytes(file); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
     public static Record? FindRecord(string cliSessionId, string dataDirectory)
@@ -228,27 +206,44 @@ public static class DesktopSessionHandoff
         var wanted = cliSessionId.ToLowerInvariant();
         var needle = Encoding.UTF8.GetBytes(wanted);
         var upper = Encoding.UTF8.GetBytes(cliSessionId.ToUpperInvariant());
-        foreach (var (path, data) in Records(dataDirectory))
+        foreach (var path in RecordFiles(dataDirectory))
         {
+            if (ReadRecord(path) is not { } data) continue;
             if (data.AsSpan().IndexOf(needle) < 0 && data.AsSpan().IndexOf(upper) < 0) continue;
             if (Parse(data) is { } obj && (obj["cliSessionId"]?.GetValue<string>())?.ToLowerInvariant() == wanted) return new(path, data, obj);
         }
         return null;
     }
 
+    /// <summary>What was read from each record file, so that only files that changed are read again.</summary>
+    static readonly ConcurrentDictionary<string, (DateTime Written, string? Id, string Title)> known = new();
+
     /// <summary>Code tab titles by Claude Code session id. Read in memory only; nothing else of the record is kept.</summary>
     public static Dictionary<string, string> Titles(string dataDirectory)
     {
         var titles = new Dictionary<string, string>();
-        foreach (var (_, data) in Records(dataDirectory))
+        foreach (var file in RecordFiles(dataDirectory))
         {
-            if (Parse(data) is not { } obj) continue;
-            if (obj["cliSessionId"] is not JsonValue id || obj["isArchived"] is JsonValue a && a.TryGetValue<bool>(out var archived) && archived) continue;
-            if ((obj["title"] as JsonValue)?.TryGetValue<string>(out var title) != true || string.IsNullOrWhiteSpace(title)) continue;
-            var t = title!.Trim();
-            titles[id.GetValue<string>().ToLowerInvariant()] = t.Length > 200 ? t[..200] : t;
+            var written = File.GetLastWriteTimeUtc(file);
+            if (!known.TryGetValue(file, out var record) || record.Written != written)
+            {
+                if (ReadRecord(file) is not { } data) continue;
+                var (id, title) = TitleIn(data);
+                known[file] = record = (written, id, title);
+            }
+            if (record.Id != null) titles[record.Id] = record.Title;
         }
         return titles;
+    }
+
+    /// <summary>The session and title a record is for. No session when it is archived or has no title.</summary>
+    static (string? Id, string Title) TitleIn(byte[] data)
+    {
+        if (Parse(data) is not { } obj) return (null, "");
+        if ((obj["cliSessionId"] as JsonValue)?.TryGetValue<string>(out var id) != true || obj["isArchived"] is JsonValue a && a.TryGetValue<bool>(out var archived) && archived) return (null, "");
+        if ((obj["title"] as JsonValue)?.TryGetValue<string>(out var title) != true || string.IsNullOrWhiteSpace(title)) return (null, "");
+        var t = title!.Trim();
+        return (id!.ToLowerInvariant(), t.Length > 200 ? t[..200] : t);
     }
 
     static JsonObject? Parse(byte[] data)

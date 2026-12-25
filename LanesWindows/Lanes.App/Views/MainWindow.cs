@@ -30,8 +30,7 @@ sealed class MainWindow : Window
     {
         Controller = controller;
         Title = "Lanes";
-        Width = 1120;
-        Height = 740;
+        (Width, Height) = Theme.StartSize(1120, 740);
         MinWidth = 500;
         MinHeight = 420;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -73,8 +72,7 @@ sealed class MainWindow : Window
 
     void RefreshAll()
     {
-        if (PageKey.StartsWith("account:", StringComparison.Ordinal) && Controller.Library.Find(PageKey[8..]) is null or { IsArchived: true }) { ShowPage("overview"); return; }
-        if (PageKey == "archive" && !Controller.Library.ArchivedProfiles.Any()) { ShowPage("overview"); return; }
+        if (!Exists(PageKey)) { ShowPage("overview"); return; }
         sidebar.Refresh();
         (layer.Child as Page)?.Refresh();
     }
@@ -90,8 +88,13 @@ sealed class MainWindow : Window
 
     // MARK: Going from page to page
 
+    /// <summary>An account's page goes with the account, and the archive with the last one in it.</summary>
+    bool Exists(string key) => key.StartsWith("account:", StringComparison.Ordinal) ? Controller.Library.Find(key[8..]) is { IsArchived: false }
+        : key == "archive" ? Controller.Library.ArchivedProfiles.Any() : PageKeys.Contains(key);
+
     /// <summary>Shows a page. A part after the colon is handed to the page: "settings:shortcuts", "account:&lt;id&gt;".</summary>
-    public void ShowPage(string key)
+    /// <param name="keepsFocus">For the sidebar, where the user may go on to the next page. Otherwise the keyboard goes to the page.</param>
+    public void ShowPage(string key, bool keepsFocus = false)
     {
         var part = "";
         if (key.StartsWith("account:", StringComparison.Ordinal))
@@ -99,10 +102,9 @@ sealed class MainWindow : Window
             var rest = key[8..].Split(':', 2);
             key = "account:" + rest[0];
             part = rest.ElementAtOrDefault(1) ?? "";
-            if (Controller.Library.Find(rest[0]) is null or { IsArchived: true }) key = "overview";
         }
         else if (key.Split(':', 2) is [var name, var tab]) (key, part) = (name, tab);
-        if (key != "archive" && !key.StartsWith("account:", StringComparison.Ordinal) && !PageKeys.Contains(key)) key = "overview";
+        if (!Exists(key)) (key, part) = ("overview", "");
 
         if (!pages.TryGetValue(key, out var page))
         {
@@ -123,24 +125,35 @@ sealed class MainWindow : Window
             pages[key] = page;
         }
         if (part.Length > 0) page.ShowPart(part);
-        if (key != PageKey) history.Push(PageKey);
+        var isNew = key != PageKey;
+        if (isNew) history.Push(PageKey);
         PageKey = key;
-        page.Refresh();
+        // In the window first: a page that isn't can't keep its place in what it scrolls.
         layer.Child = page;
+        page.Refresh();
         sidebar.Refresh();
         page.Shown();
+        // The control that had the keyboard may have gone with the old page.
+        if (isNew && !keepsFocus) Dispatcher.BeginInvoke(DispatcherPriority.Input, () => { if (layer.Child == page && !page.IsKeyboardFocusWithin) page.FocusFirst(); });
     }
 
     void GoBack()
     {
-        if (history.Count == 0) return;
-        ShowPage(history.Pop());
-        if (history.Count > 0) history.Pop();
+        while (history.TryPop(out var key))
+        {
+            if (key == PageKey || !Exists(key)) continue;
+            ShowPage(key);
+            // Going back is not something to go back to.
+            history.Pop();
+            return;
+        }
     }
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         base.OnPreviewKeyDown(e);
+        // Then every key belongs to the new shortcut.
+        if (Keyboard.FocusedElement is ShortcutBox { IsRecording: true }) return;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         var control = Keyboard.Modifiers == ModifierKeys.Control;
         if (control && key == Key.K) OpenPalette();
@@ -149,9 +162,15 @@ sealed class MainWindow : Window
         else if (control && key == Key.OemComma) ShowPage("settings");
         else if (control && key is >= Key.D1 and <= Key.D9 && Controller.Library.ActiveProfiles.ElementAtOrDefault(key - Key.D1) is { } account) ShowPage("account:" + account.Id);
         else if (Keyboard.Modifiers == ModifierKeys.Alt && key == Key.Left) GoBack();
-        else if (key == Key.F5) { HealthChecks.Forget(); Controller.Refresh(); RefreshAll(); }
+        else if (key == Key.F5) { HealthChecks.Forget(); Controller.ForgetSessions(); Controller.Refresh(); RefreshAll(); }
         else return;
         e.Handled = true;
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (!e.Handled && Keyboard.Modifiers == ModifierKeys.None) e.Handled = (layer.Child as Page)?.Scroll(e.Key) == true;
     }
 
     public void OpenPalette() => Controller.Fire(ShortcutTarget.Palette);
@@ -183,7 +202,7 @@ sealed class MainWindow : Window
         menu.Folders(Controller, account, this);
         menu.Line();
         if (PageKey != "account:" + account.Id) menu.Item(L.S("Hesap sayfası", "Account page"), () => ShowPage("account:" + account.Id), "person");
-        menu.Item(L.T("OpenFolder"), () => Controller.ShowFolder(account), "folderOpen");
+        menu.Item(L.T("OpenFolder"), () => Controller.ShowFolder(Controller.Paths.EffectiveDesktopDataDirectory(account), ours: true), "folderOpen");
         menu.Rest(Controller, account);
         menu.Line();
         menu.Item(L.T("MoveUp"), () => Controller.Move(account, -1), "up", index > 0);
@@ -208,7 +227,7 @@ sealed class MainWindow : Window
         var scenes = Controller.Library.Scenes.Where(s => s.ProfileIds.Contains(account.Id)).Select(s => s.Name).ToList();
         var rules = Controller.Settings.LinkRules.Rules.Where(r => r.TargetProfileId == account.Id).Select(r => r.Name).ToList();
         var affected = Ui.Stack(4,
-            scenes.Count > 0 ? Ui.Hint(L.S($"Şu sahnelerden de çıkar: {string.Join(", ", scenes)}.", $"It also leaves these scenes: {string.Join(", ", scenes)}.")) : null,
+            scenes.Count > 0 ? Ui.Hint(L.S($"Şu sahnelerden de çıkar: {string.Join(", ", scenes)}.", $"It is also removed from these scenes: {string.Join(", ", scenes)}.")) : null,
             rules.Count > 0 ? Ui.Hint(L.S($"Şu bağlantı kuralları da silinir: {string.Join(", ", rules)}.", $"These link rules are deleted too: {string.Join(", ", rules)}.")) : null);
         if (Dialog.Confirm(this, L.F("DeleteTitle", account.Name), L.T("DeleteBody"), L.S("Sil", "Delete"), danger: true, affected.Children.Count > 0 ? affected : null))
             Controller.Delete(account);

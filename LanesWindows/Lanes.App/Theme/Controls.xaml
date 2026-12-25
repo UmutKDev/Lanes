@@ -10,6 +10,7 @@
     <Setter Property="FontSize" Value="13" />
     <Setter Property="LineHeight" Value="20" />
     <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
+    <Setter Property="RenderTransform"><Setter.Value><TranslateTransform Y="-1" /></Setter.Value></Setter>
     <Setter Property="Foreground" Value="{DynamicResource T1}" />
     <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     <Style.Triggers>
@@ -20,6 +21,7 @@
     </Style.Triggers>
   </Style>
   <Style x:Key="Text.Page" TargetType="TextBlock" BasedOn="{StaticResource Text.Base}">
+    <Setter Property="RenderTransform" Value="{x:Null}" />
     <Setter Property="FontFamily" Value="{DynamicResource TitleFont}" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="FontSize" Value="24" />
@@ -63,6 +65,7 @@
   </Style>
   <Style x:Key="Text.Body" TargetType="TextBlock" BasedOn="{StaticResource Text.Base}" />
   <Style x:Key="Text.Caption" TargetType="TextBlock" BasedOn="{StaticResource Text.Base}">
+    <Setter Property="RenderTransform" Value="{x:Null}" />
     <Setter Property="FontSize" Value="12" />
     <Setter Property="LineHeight" Value="16" />
     <Setter Property="Foreground" Value="{DynamicResource T2}" />
@@ -93,6 +96,28 @@
       <Setter.Value>
         <ControlTemplate>
           <Border CornerRadius="6" BorderThickness="2" BorderBrush="{DynamicResource T1}" SnapsToDevicePixels="True" />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- A link has no space around its text, so its ring keeps a little away. -->
+  <Style x:Key="FocusRingLink">
+    <Setter Property="Control.Template">
+      <Setter.Value>
+        <ControlTemplate>
+          <Border CornerRadius="6" BorderThickness="2" BorderBrush="{DynamicResource T1}" Margin="-7,-4,-5,-4" SnapsToDevicePixels="True" />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Tabs have no space at their sides, so their ring stands around the text. -->
+  <Style x:Key="FocusRingTab">
+    <Setter Property="Control.Template">
+      <Setter.Value>
+        <ControlTemplate>
+          <Border CornerRadius="6" BorderThickness="2" BorderBrush="{DynamicResource T1}" Margin="-8,3,-8,5" SnapsToDevicePixels="True" />
         </ControlTemplate>
       </Setter.Value>
     </Setter>
@@ -181,7 +206,7 @@
   </Style>
 
   <Style x:Key="Button.DangerFill" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-    <Setter Property="Foreground" Value="#FFFFFFFF" />
+    <Setter Property="Foreground" Value="{DynamicResource BadFillT}" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="Button">
@@ -263,7 +288,7 @@
 
   <!-- A text link inside a page, such as "Tümü". -->
   <Style x:Key="Button.Link" TargetType="Button">
-    <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+    <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRingLink}" />
     <Setter Property="Foreground" Value="{DynamicResource T2}" />
     <Setter Property="FontFamily" Value="{DynamicResource UiFont}" />
     <Setter Property="FontSize" Value="13" />
@@ -603,7 +628,7 @@
               <Setter Property="Foreground" Value="{DynamicResource T1}" />
             </Trigger>
             <Trigger Property="IsChecked" Value="True">
-              <Setter Property="Foreground" Value="{DynamicResource T1}" />
+              <Setter Property="Foreground" Value="{DynamicResource SegOnT}" />
               <Setter TargetName="bg" Property="Background" Value="{DynamicResource SegOn}" />
               <Setter TargetName="bg" Property="BorderBrush" Value="{DynamicResource CtlLine1}" />
             </Trigger>
@@ -653,7 +678,8 @@
     <Setter Property="FontFamily" Value="{DynamicResource UiFont}" />
     <Setter Property="FontSize" Value="13" />
     <Setter Property="FontWeight" Value="Medium" />
-    <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRingInside}" />
+    <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRingTab}" />
+    <Setter Property="KeyboardNavigation.AcceptsReturn" Value="True" />
     <Setter Property="Margin" Value="0,0,20,0" />
     <Setter Property="Height" Value="36" />
     <Setter Property="Template">
@@ -758,6 +784,7 @@
     <Setter Property="FontSize" Value="13" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRingInside}" />
+    <Setter Property="KeyboardNavigation.AcceptsReturn" Value="True" />
     <Setter Property="Height" Value="32" />
     <Setter Property="Margin" Value="0,1" />
     <Setter Property="Template">
@@ -879,7 +906,8 @@
                           IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}" />
             <ContentPresenter IsHitTestVisible="False" Margin="10,0,30,0" VerticalAlignment="Center" HorizontalAlignment="Left"
                               Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" />
-            <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade" HorizontalOffset="-16" VerticalOffset="-4">
+            <!-- WPF places the grid inside its margin, so the shadow's room doesn't count here. -->
+            <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True" Focusable="False" PopupAnimation="{DynamicResource PopupMotion}" VerticalOffset="4">
               <Grid Margin="16,8,16,24" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">
                 <Border Background="{DynamicResource Pop}" CornerRadius="8">
                   <Border.Effect>
@@ -906,7 +934,7 @@
 
   <Style TargetType="ComboBoxItem">
     <Setter Property="Foreground" Value="{DynamicResource T1}" />
-    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRingInside}" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ComboBoxItem">
@@ -981,6 +1009,7 @@
 
   <Style TargetType="MenuItem">
     <Setter Property="Foreground" Value="{DynamicResource T1}" />
+    <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRingInside}" />
     <Setter Property="FontFamily" Value="{DynamicResource UiFont}" />
     <Setter Property="FontSize" Value="13" />
     <Setter Property="Template">
@@ -995,10 +1024,10 @@
                       VerticalAlignment="Center" Margin="20,0,4,0" Visibility="Collapsed" />
                 <TextBlock x:Name="keys" DockPanel.Dock="Right" Text="{TemplateBinding InputGestureText}" FontSize="12" Foreground="{DynamicResource T3}" VerticalAlignment="Center" Margin="28,0,4,0" />
                 <ContentPresenter x:Name="icon" ContentSource="Icon" Width="18" Height="18" Margin="-1,0,11,0" VerticalAlignment="Center" />
-                <ContentPresenter ContentSource="Header" RecognizesAccessKey="False" VerticalAlignment="Center" />
+                <ContentPresenter x:Name="title" ContentSource="Header" RecognizesAccessKey="False" VerticalAlignment="Center" />
               </DockPanel>
             </Border>
-            <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsSubmenuOpen}" Placement="Right" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade" HorizontalOffset="-14" VerticalOffset="-13">
+            <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsSubmenuOpen}" Placement="Right" AllowsTransparency="True" Focusable="False" PopupAnimation="{DynamicResource PopupMotion}" HorizontalOffset="2" VerticalOffset="-5">
               <Grid Margin="16,8,16,24">
                 <Border Background="{DynamicResource Pop}" CornerRadius="8">
                   <Border.Effect>
@@ -1021,6 +1050,9 @@
             <Trigger Property="HasItems" Value="True">
               <Setter TargetName="arrow" Property="Visibility" Value="Visible" />
             </Trigger>
+            <Trigger Property="IsCheckable" Value="True">
+              <Setter TargetName="check" Property="Visibility" Value="Hidden" />
+            </Trigger>
             <Trigger Property="IsChecked" Value="True">
               <Setter TargetName="check" Property="Visibility" Value="Visible" />
             </Trigger>
@@ -1028,7 +1060,9 @@
               <Setter TargetName="bg" Property="Background" Value="{DynamicResource Hover}" />
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
-              <Setter TargetName="row" Property="Opacity" Value="0.45" />
+              <Setter TargetName="icon" Property="Opacity" Value="0.45" />
+              <Setter TargetName="title" Property="Opacity" Value="0.45" />
+              <Setter TargetName="arrow" Property="Visibility" Value="Hidden" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>

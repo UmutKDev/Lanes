@@ -71,6 +71,8 @@ static class Preview
                         // A dialog runs until it is closed, so what opens it must not be waited for.
                         if (shot.Prepare != null) _ = window.Dispatcher.BeginInvoke(() => shot.Prepare(window));
                         await Task.Delay(250);
+                        // What the page or dialog still has to do, also on a slow machine.
+                        await window.Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                         Save(window, Path.Combine(outDir, $"{shot.Name}-{theme.ToString().ToLowerInvariant()}.png"), scale);
                         // A menu that never closes would keep every later page from being built again.
                         foreach (var menu in Popups().SelectMany(Inside<ContextMenu>).ToList()) menu.IsOpen = false;
@@ -103,8 +105,9 @@ static class Preview
         yield return new("add", Main, w => ((MainWindow)w).AddAccount());
         yield return new("menu", Main, w => Menu.Show(((MainWindow)w).AccountMenu(work, fromList: true), (FrameworkElement)w.Content, atPointer: true));
         yield return PageShot("sessions-account", "sessions:" + work.Id);
-        yield return new("sessions-search", Main, w => { ((MainWindow)w).ShowPage("sessions"); Type(w, "norda"); });
-        yield return new("sessions-moves", Main, w => { ((MainWindow)w).ShowPage("sessions"); Press(w, L.S("Son taşımalar", "Recent moves")); });
+        yield return new("sessions-search", Main, w => { ((MainWindow)w).ShowPage("sessions"); Type(w, L.S("iade", "refund")); });
+        yield return new("sessions-none", Main, w => { ((MainWindow)w).ShowPage("sessions"); Type(w, "qqq"); });
+        yield return new("sessions-moves", Main, w => { ((MainWindow)w).ShowPage("sessions"); Press(w, L.S("Kopyalananlar", "Copied sessions")); });
         yield return new("sessions-undo", Main, w => { ((MainWindow)w).ShowPage("sessions"); w.UpdateLayout(); Inside<SessionsPage>(w).First().Undo(full.Moves.Moves[0]); });
         yield return new("sessions-targets", Main, w => { ((MainWindow)w).ShowPage("sessions"); Press(w, L.S("Başka bir hesapta sürdür", "Continue in another account"), L.S(", diğer", ", more")); });
         yield return PageShot("timesheet-before", $"timesheet:{Timesheet.WeekStartContaining(DateTime.Today).AddDays(-7):yyyy-MM-dd}");
@@ -128,12 +131,13 @@ static class Preview
         yield return Update("starting", new(Updater.Phase.Starting), found: true);
         yield return Update("offline", new(Updater.Phase.CheckFailed, Updater.Problem.NoNetwork));
         yield return Update("blocked", new(Updater.Phase.InstallFailed, Updater.Problem.Installer), found: true);
+        yield return Update("unfinished", new(Updater.Phase.InstallFailed, Updater.Problem.Unfinished), found: true);
         void Taken(bool on) => full.SetHotkeyConflicts(on ? [ShortcutTarget.Palette, ShortcutTarget.Profile(work.Id)] : []);
         yield return With("shortcuts-taken", "settings:shortcuts", () => Taken(true), () => Taken(false));
-        yield return With("health-problems", "health",
-            () => { Taken(true); full.Edit(work.Id, p => p.ExpectedEmailDomains = ["norda.com.tr"]); },
-            () => { Taken(false); full.Edit(work.Id, p => p.ExpectedEmailDomains = ["norda.example"]); });
         var browsers = full.Demo!.Browsers;
+        yield return With("health-problems", "health",
+            () => { Taken(true); full.Edit(work.Id, p => p.ExpectedEmailDomains = ["norda.com.tr"]); full.Demo.Browsers = [browsers[0], (browsers[1].Browser, BrowserRegistration.State.Outdated)]; },
+            () => { Taken(false); full.Edit(work.Id, p => p.ExpectedEmailDomains = ["norda.example"]); full.Demo.Browsers = browsers; });
         void Extension(bool on) => full.Settings.BrowserHostEnabled = full.Settings.DoneNotifications = full.Settings.WaitingNotifications = on;
         yield return With("integrations-off", "integrations", () => Extension(false), () => Extension(true));
         yield return With("integrations-trouble", "integrations",
@@ -154,6 +158,8 @@ static class Preview
             window.Closed += (_, _) => c.Settings.LinkRoutingEnabled = true;
             return window;
         }, w => ((MainWindow)w).ShowPage("links"));
+        yield return new("odd-overview", c => Odd(c, Main(c)), w => ((MainWindow)w).ShowPage("overview"));
+        yield return new("overview-many", c => Many(c, Main(c)), w => ((MainWindow)w).ShowPage("overview"));
         yield return new("odd-links", c => Odd(c, Main(c)), w => ((MainWindow)w).ShowPage("links"));
         yield return new("odd-scenes", c => Odd(c, Main(c)), w => ((MainWindow)w).ShowPage("scenes"));
         yield return new("odd-log", c => Odd(c, Main(c)), w => ((MainWindow)w).ShowPage("links:log"));
@@ -186,7 +192,7 @@ static class Preview
         if (Inside<TextBox>(window).FirstOrDefault() is { } box) box.Text = text;
     }
 
-    static IEnumerable<T> Inside<T>(DependencyObject root) where T : DependencyObject
+    public static IEnumerable<T> Inside<T>(DependencyObject root) where T : DependencyObject
     {
         for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
         {
@@ -208,6 +214,16 @@ static class Preview
         c.Library.AddScene(new ProfileScene { Name = L.S("Her sabah açtığım bütün hesaplar ve projeler", "Every account and project of my morning"), ProfileIds = [.. c.Library.Profiles.Select(p => p.Id)], Schedule = new SceneSchedule { MinuteOfDay = 1439, Weekdays = [2, 4, 1] } });
         c.Library.AddScene(new ProfileScene { Name = L.S("Boş", "Empty") });
         window.Closed += (_, _) => { work.Name = name; c.Settings.LinkRules.Rules = rules; c.Settings.LinkRules.ByKind = kinds; c.Library.Scenes = scenes; };
+        return window;
+    }
+
+    /// <summary>So many accounts that the start page lists them in a table.</summary>
+    static MainWindow Many(AppController c, MainWindow window)
+    {
+        var before = c.Library.Profiles.ToList();
+        foreach (var name in new[] { "Kavak", L.S("Uzun adı olan bir müşterinin hesabı", "The account of a client with a long name"), L.S("Deneme", "Tests"), L.S("Okul", "School") })
+            c.Library.Add(Profile.Create(name, ProfileColors.NextFree(c.Library.Profiles.Select(p => p.Color))));
+        window.Closed += (_, _) => c.Library.Profiles = before;
         return window;
     }
 
@@ -279,7 +295,7 @@ static class Preview
     {
         var paths = new ProfilePaths(Path.Combine(root, "Lanes"), Path.Combine(root, "Roaming"), Path.Combine(root, "Home"));
         Directory.CreateDirectory(paths.Root);
-        var tr = language != "en";
+        var tr = L.Turkish = CoreText.Turkish = language != "en";
         var settings = new LanesSettings { Language = tr ? AppLanguage.Turkish : AppLanguage.English, FinishedTour = true };
         var demo = new DemoState();
         var library = new ProfileLibrary();
@@ -361,7 +377,7 @@ static class Preview
         (string Folder, string[] Titles)[] projects =
         [
             (@"C:\Projeler\odeme-servisi", tr ? ["İade akışına yeniden deneme ekle", "Webhook imzasını doğrula", "Kur çevriminde yuvarlama hatası"] : ["Add retries to the refund flow", "Verify webhook signatures", "Rounding bug in currency conversion"]),
-            (@"C:\Projeler\yonetim-paneli", tr ? ["Kullanıcı tablosunu sayfala", "Koyu tema renkleri"] : ["Paginate the users table", "Dark theme colours"]),
+            (@"C:\Projeler\yonetim-paneli", tr ? ["Kullanıcı tablosunu sayfala", "Koyu tema renkleri"] : ["Paginate the users table", "Dark theme colors"]),
             (@"C:\Projeler\kavak\katalog", tr ? ["Ürün aramasını hızlandır", "Görselleri WebP'ye çevir"] : ["Speed up product search", "Convert images to WebP"]),
             (@"C:\Projeler\blog", tr ? ["RSS beslemesi", "Yazı şablonunu sadeleştir"] : ["RSS feed", "Simplify the post template"]),
         ];
@@ -434,13 +450,14 @@ static class Preview
         var links = new LinkLog();
         void Link(int minutes, string kind, Profile to, string reason, string? source) => links.Entries.Add(new LinkLogEntry(Guid.NewGuid().ToString(), kind,
             DateTimeOffset.Now.AddMinutes(-minutes), tr ? $"{to.Name} hesabına iletildi." : $"Passed to {to.Name}.", to.Id, reason, source));
-        var byKind = tr ? "Bağlantı türüne göre seçilen hesap" : "Account chosen for this kind of link";
-        var inFront = tr ? "Son öndeki hesap" : "Account last in front";
+        static string Why(LinkReasonKind kind, string? rule = null) => new LinkReason(kind, rule).Describe();
+        var byKind = Why(LinkReasonKind.Kind);
+        var inFront = Why(LinkReasonKind.Frontmost);
         Link(12, "Claude Code", work, byKind, "chrome.exe");
-        Link(74, tr ? "Yeni sohbet" : "New chat", work, tr ? "\"Slack\" kuralı" : "Rule \"Slack\"", "slack.exe");
-        Link(190, tr ? "Sohbete dön" : "Resume", client, tr ? "\"Outlook\" kuralı" : "Rule \"Outlook\"", "outlook.exe");
-        Link(60 * 22, tr ? "Bağlayıcı girişi" : "Connector sign-in", main, tr ? "Girişi başlatan hesap" : "Account that started the sign-in", "msedge.exe");
-        links.Entries.Add(new LinkLogEntry(Guid.NewGuid().ToString(), tr ? "Tanınmayan" : "Unknown", DateTimeOffset.Now.AddHours(-23), tr ? "Tanınmayan adres, iletilmedi." : "Not a Claude address; not passed on.", Source: "notion.exe"));
+        Link(74, tr ? "Yeni sohbet" : "New chat", work, Why(LinkReasonKind.Rule, "Slack"), "slack.exe");
+        Link(190, tr ? "Sohbeti sürdür" : "Resume a chat", client, Why(LinkReasonKind.Rule, "Outlook"), "outlook.exe");
+        Link(60 * 22, tr ? "Bağlayıcı girişi" : "Connector", main, Why(LinkReasonKind.FlowStarter), "msedge.exe");
+        links.Entries.Add(new LinkLogEntry(Guid.NewGuid().ToString(), tr ? "Tanınmayan" : "Unknown", DateTimeOffset.Now.AddHours(-23), tr ? "Adres tanınmadı." : "The address isn't known.", Source: "notion.exe"));
         Link(60 * 26, tr ? "Yeni sohbet" : "New chat", main, inFront, null);
         Link(60 * 50, "Cowork", client, inFront, "chrome.exe");
         links.Save(Path.Combine(paths.Root, "link-log.json"));

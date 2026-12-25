@@ -12,11 +12,11 @@ sealed class HealthPage(MainWindow window) : Page(window)
 
     protected override UIElement Build()
     {
-        var checks = HealthChecks.Run(Controller, Shell.ShowPage);
+        var checks = HealthChecks.Run(Controller, page => Shell.ShowPage(page));
         var problems = checks.Where(c => !c.Ok).ToList();
         var good = Ui.Rows(checks.Where(c => c.Ok).Select(c => Ui.Row(Titles(c), new Glyph("checkCircle", 20, "Ok"), new Glyph(c.Icon, 20, "T2"))));
         var folder = Ui.Rows(Ui.Row(PathTitles(L.S("Lanes klasörü", "Lanes folder"), Controller.Paths.Root),
-            Ui.Button(L.S("Lanes klasörünü aç", "Open the Lanes folder"), () => AppController.OpenInExplorer(Controller.Paths.Root), small: true), new Glyph("folder", 20, "T2")));
+            Ui.Button(L.S("Lanes klasörünü aç", "Open the Lanes folder"), () => Controller.ShowFolder(Controller.Paths.Root, ours: true), small: true), new Glyph("folder", 20, "T2")));
 
         var again = Ui.Button(justChecked ? L.S("Denetlendi", "Checked") : L.S("Yeniden denetle", "Check again"), CheckAgain, icon: justChecked ? "check" : "sync");
         again.MinWidth = 148;
@@ -30,7 +30,11 @@ sealed class HealthPage(MainWindow window) : Page(window)
     {
         HealthChecks.Forget();
         justChecked = true;
-        Quietly(Controller.RecheckInstallation);
+        Quietly(() =>
+        {
+            ((App)Application.Current).RetryShortcuts();
+            Controller.CheckAgain();
+        });
         Rebuild();
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.6) };
         timer.Tick += (_, _) => { timer.Stop(); justChecked = false; Refresh(); };

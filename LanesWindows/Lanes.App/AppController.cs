@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Windows.Threading;
 using Lanes.App.Platform;
@@ -38,6 +39,42 @@ sealed partial class AppController
     public Preview.DemoState? Demo { get; init; }
 
     public bool FolderExists(string path) => Demo?.Folders.Contains(path) ?? Directory.Exists(path);
+
+    readonly Dictionary<string, string?> projectPaths = new();
+    readonly ConcurrentDictionary<string, List<string>> foldersIn = new();
+    readonly Dictionary<char, DateTime> silentDrives = new();
+    DateTime projectPathsFrom;
+
+    /// <summary>The folder a Claude Code project folder name stands for. Looked up on the disk at most once a minute.</summary>
+    public string? ProjectPath(string folderName)
+    {
+        if (folderName.Length == 0) return null;
+        lock (projectPaths)
+        {
+            var now = DateTime.Now;
+            if (now - projectPathsFrom > TimeSpan.FromMinutes(1))
+            {
+                projectPaths.Clear();
+                foldersIn.Clear();
+                projectPathsFrom = now;
+            }
+            if (projectPaths.TryGetValue(folderName, out var path)) return path;
+            // A network drive that doesn't answer is waited for once, not for each of its folders.
+            var drive = char.ToUpperInvariant(folderName[0]);
+            if (silentDrives.TryGetValue(drive, out var since) && now - since < TimeSpan.FromMinutes(5)) return null;
+            var look = Task.Run(() => ClaudeCodeSessionList.ProjectPath(folderName, name => foldersIn.GetOrAdd(name, FoldersIn)));
+            if (look.Wait(TimeSpan.FromSeconds(1.5))) return projectPaths[folderName] = look.Result;
+            silentDrives[drive] = now;
+            return null;
+        }
+    }
+
+    List<string> FoldersIn(string path)
+    {
+        if (Demo != null) return Demo.Folders.Where(f => f.Length > path.Length && WindowsPath.Same(WindowsPath.Join(path, WindowsPath.FileName(f)), f)).Select(WindowsPath.FileName).ToList();
+        try { return new DirectoryInfo(path).EnumerateDirectories().Select(d => d.Name).ToList(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return []; }
+    }
 
     readonly TaskbarStamp stamp = new();
     readonly DispatcherTimer timer;
@@ -98,23 +135,68 @@ sealed partial class AppController
 
     public void Save()
     {
-        Store.Save(Library);
+        Write(() => Store.Save(Library));
+        ForgetSessions();
         if (sideEffects) ApplyIntegrations();
         Changed?.Invoke();
     }
 
     public void SaveSettings()
     {
-        Settings.Save(Paths);
+        StoreSettings();
         ApplyLanguage();
         if (sideEffects) ApplyIntegrations();
         Changed?.Invoke();
     }
 
+    /// <summary>Writes the settings and nothing else, for what the user doesn't see at once.</summary>
+    void StoreSettings() => Write(() => Settings.Save(Paths));
+
+    DateTime toldUnwritable;
+
+    /// <summary>A file that can't be written, because the disk is full or another program holds it, must not end Lanes.</summary>
+    void Write(Action save)
+    {
+        try { save(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Trace.WriteLine("Save: " + e.Message);
+            if (DateTime.Now - toldUnwritable < TimeSpan.FromMinutes(1)) return;
+            toldUnwritable = DateTime.Now;
+            Notify?.Invoke(L.S("Değişiklik kaydedilemedi", "The change wasn't saved"),
+                L.S("Diskte yer olduğunu ve Lanes klasörüne yazılabildiğini denetle.", "Check that the disk has room and that Lanes can write to its folder."), null);
+        }
+    }
+
     public void RecheckInstallation()
     {
-        Installation = ClaudeProcesses.DetectInstallation();
+        if (Demo == null) Installation = ClaudeProcesses.DetectInstallation();
         Changed?.Invoke();
+    }
+
+    /// <summary>What the health page asks for: looks for Claude again, and repeats what Lanes registers with Windows and the browsers.</summary>
+    public void CheckAgain()
+    {
+        if (sideEffects) ApplyIntegrations();
+        RecheckInstallation();
+    }
+
+    DateTime toldMissing;
+
+    /// <summary>Whether Claude can be started. When it can't, Lanes looks again and then says what is missing, once for a scene with several accounts.</summary>
+    /// <param name="first">What didn't happen because of it, as a sentence.</param>
+    bool HasClaude(string? first = null)
+    {
+        if (Installation is ClaudeInstallation.Standard) return true;
+        RecheckInstallation();
+        if (Installation is ClaudeInstallation.Standard) return true;
+        if (first == null && DateTime.Now - toldMissing < TimeSpan.FromSeconds(10)) return false;
+        toldMissing = DateTime.Now;
+        var store = Installation is ClaudeInstallation.StorePackage;
+        var what = store ? L.S("Store sürümünü kaldır, sonra Claude'u claude.ai/download adresinden kur.", "Uninstall the Store version, then install Claude from claude.ai/download.")
+            : L.S("Claude'un Windows sürümünü claude.ai/download adresinden kur.", "Install Claude for Windows from claude.ai/download.");
+        Notify?.Invoke(L.T(store ? "StoreTitle" : "ClaudeMissingTitle"), first == null ? what : first + " " + what, () => ShowPage?.Invoke("overview"));
+        return false;
     }
 
     public bool IsRunning(Profile profile) => Running.Any(r => r.ProfileId == profile.Id);
@@ -127,6 +209,7 @@ sealed partial class AppController
 
     void Tick()
     {
+        NoticeGap();
         Refresh();
         if (!sideEffects) return;
         KeepClaudeLinks();
@@ -167,15 +250,10 @@ sealed partial class AppController
         if (changed) Changed?.Invoke();
     }
 
-    /// <summary>Brings the account's Claude forward, or starts it. An account that rests opens its stand-in.</summary>
-    public void Open(Profile profile, string? link = null)
+    /// <summary>Brings the account's Claude forward, or starts it. Says why when it can't, and returns false.</summary>
+    public bool Open(Profile profile, string? link = null)
     {
-        if (Installation is not ClaudeInstallation.Standard standard)
-        {
-            RecheckInstallation();
-            if (Installation is not ClaudeInstallation.Standard again) return;
-            standard = again;
-        }
+        if (!HasClaude() || Installation is not ClaudeInstallation.Standard standard) return false;
         var instance = Running.FirstOrDefault(r => r.ProfileId == profile.Id);
         if (instance != null && link == null)
         {
@@ -184,7 +262,7 @@ sealed partial class AppController
             {
                 Native.BringForward(window);
                 NoteFront(profile);
-                return;
+                return true;
             }
             // Closed to the notification area: starting it again with the
             // same folder makes the running copy show its window.
@@ -192,13 +270,23 @@ sealed partial class AppController
         Native.AllowSetForegroundWindow(Native.ASFW_ANY);
         var plan = LaunchPlanner.Plan(profile, standard.LauncherPath, Paths);
         if (link != null) plan = plan with { Arguments = [.. plan.Arguments, link] };
-        ClaudeProcesses.Start(plan);
+        try { ClaudeProcesses.Start(plan); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException)
+        {
+            // Claude was removed, or is just being replaced by an update of its own.
+            Trace.WriteLine("Start: " + e.Message);
+            RecheckInstallation();
+            if (HasClaude())
+                Notify?.Invoke(L.S($"{profile.Name} açılamadı", $"{profile.Name} didn't open"), L.S("Claude başlatılamadı. Biraz sonra yeniden dene.", "Claude couldn't be started. Try again in a moment."), null);
+            return false;
+        }
         NoteFront(profile);
         // The window shows up a moment later; stamp it soon instead of waiting a full tick.
         var soon = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
         var tries = 0;
         soon.Tick += (_, _) => { Refresh(); if (++tries >= 10) soon.Stop(); };
         soon.Start();
+        return true;
     }
 
     public void Quit(Profile profile)
@@ -238,7 +326,14 @@ sealed partial class AppController
 
     public void SetArchived(Profile profile, bool archived)
     {
-        if (!profile.IsDefault) Edit(profile.Id, p => p.IsArchived = archived);
+        if (profile.IsDefault) return;
+        // Nothing opens an archived account, so its keys are free for others.
+        if (archived && Settings.Shortcuts.For(ShortcutTarget.Profile(profile.Id)) != null)
+        {
+            Settings.Shortcuts.Set(null, ShortcutTarget.Profile(profile.Id));
+            StoreSettings();
+        }
+        Edit(profile.Id, p => p.IsArchived = archived);
     }
 
     /// <summary>Removes the account and moves its folders to the Recycle Bin.</summary>
@@ -248,7 +343,7 @@ sealed partial class AppController
         Library.Remove(profile.Id);
         Settings.LinkRules.Prune(Library.Profiles.Select(p => p.Id).ToHashSet());
         Settings.Shortcuts.Prune(Library.Profiles.Select(p => p.Id).ToHashSet(), Library.Scenes.Select(s => s.Id).ToHashSet());
-        Settings.Save(Paths);
+        StoreSettings();
         Save();
         foreach (var dir in new[] { Paths.DesktopDataDirectory(profile), Paths.ProfileDirectory(profile.Id) }.OfType<string>())
         {
@@ -273,15 +368,27 @@ sealed partial class AppController
         Save();
     }
 
-    public void ShowFolder(Profile profile) => OpenInExplorer(Paths.EffectiveDesktopDataDirectory(profile));
-
-    public static void OpenInExplorer(string dir)
+    /// <summary>Opens a folder in Explorer. One of the user's that is gone, or on a drive that isn't there, stays gone.</summary>
+    /// <param name="ours">A folder of Lanes or Claude: it is made when nothing has been put in it yet.</param>
+    public void ShowFolder(string path, bool ours = false)
     {
-        Directory.CreateDirectory(dir);
-        Process.Start(new ProcessStartInfo("explorer.exe", CommandLine.Quote(dir)) { UseShellExecute = true })?.Dispose();
+        try
+        {
+            if (ours) Directory.CreateDirectory(path);
+            if (!Directory.Exists(path)) throw new DirectoryNotFoundException(path);
+            Process.Start(new ProcessStartInfo("explorer.exe", CommandLine.Quote(path)) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            Notify?.Invoke(L.S("Klasör açılamadı", "The folder didn't open"), L.S($"{path} bulunamadı.", $"{path} wasn't found."), null);
+        }
     }
 
-    public static void OpenUrl(string url) => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
+    public static void OpenUrl(string url)
+    {
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose(); }
+        catch (System.ComponentModel.Win32Exception e) { Trace.WriteLine("Open address: " + e.Message); }
+    }
 
     // MARK: Claude Code
 
@@ -295,20 +402,23 @@ sealed partial class AppController
         var effective = allowStandIn ? LimitWatch.Effective(profile, Library, DateTimeOffset.Now) : profile;
         if (effective.Id != profile.Id)
             Notify?.Invoke(L.S($"{profile.Name} dinleniyor", $"{profile.Name} is resting"),
-                L.S($"Claude Code {effective.Name} hesabıyla açıldı.", $"Claude Code opened with {effective.Name}."), null);
-        folder ??= effective.DefaultProjectFolder;
+                L.S($"Claude Code {Format.Account(effective.Name, "ıyla")} açılıyor.", $"Claude Code opens with {effective.Name} instead."), null);
+        folder ??= StartFolder(effective);
         if (folder != null && !effective.AllowsFolder(folder))
         {
-            Notify?.Invoke(effective.Name, L.S("Bu hesap o klasörde Claude Code açamaz. İzinli klasörleri hesap ayarlarında değiştirebilirsin.",
-                "This account can't open Claude Code in that folder. Change its allowed folders in the account settings."), null);
+            Notify?.Invoke(effective.Name, L.S("Bu hesap o klasörde Claude Code açamaz. İzinli klasörleri hesap sayfasının Klasörler sekmesinde değiştirebilirsin.",
+                "This account can't open Claude Code in that folder. Change its allowed folders in the Folders tab of its page."), () => ShowPage?.Invoke($"account:{effective.Id}:folders"));
             return false;
         }
         var args = new List<string>(arguments ?? []);
         if (HookSettingsFile(effective) is { } settings) args.InsertRange(0, ["--settings", settings]);
         Terminal.OpenClaudeCode(effective, Paths, folder, args);
-        if (folder != null) { Settings.RecentFolders.Use(folder); Settings.Save(Paths); }
+        if (folder != null) { Settings.RecentFolders.Use(folder); StoreSettings(); }
         return true;
     }
+
+    /// <summary>Where Claude Code opens when no folder is named: the account's start folder, else the first one it may use. Null is the user's own folder.</summary>
+    public static string? StartFolder(Profile account) => account.DefaultProjectFolder ?? account.AllowedFolders.FirstOrDefault();
 
     string? HookSettingsFile(Profile profile)
     {
@@ -339,7 +449,7 @@ sealed partial class AppController
             var body = e.Kind == ClaudeCodeHooks.Kind.Done
                 ? L.S("Claude Code yanıtını bitirdi", "Claude Code finished its reply")
                 : L.S("Claude Code onayını bekliyor", "Claude Code is waiting for your approval");
-            Notify?.Invoke(profile.Name + (project != null ? " · " + project : ""), body, null);
+            Notify?.Invoke(profile.Name + (project != null ? ", " + project : ""), body, null);
         }
     }
 
@@ -413,7 +523,7 @@ sealed partial class AppController
                 if (next != null && Library.Find(next) is { } p) Open(p);
                 break;
             default:
-                if (target.StartsWith("profile:", StringComparison.Ordinal) && Library.Find(target[8..]) is { } profile) Open(profile);
+                if (target.StartsWith("profile:", StringComparison.Ordinal) && Library.Find(target[8..]) is { IsArchived: false } profile) Open(profile);
                 else if (target.StartsWith("scene:", StringComparison.Ordinal) && Library.FindScene(target[6..]) is { } scene) OpenScene(scene);
                 break;
         }

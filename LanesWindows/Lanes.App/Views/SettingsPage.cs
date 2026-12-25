@@ -28,7 +28,8 @@ sealed class SettingsPage(MainWindow window) : Page(window)
     protected override UIElement Build()
     {
         var tabs = Ui.Tabs([(Part.General, L.S("Genel", "General")), (Part.Shortcuts, L.S("Kısayollar", "Shortcuts")), (Part.Updates, L.S("Güncellemeler", "Updates"))],
-            part, chosen => { part = chosen; Rebuild(); });
+            part, chosen => { part = chosen; Rebuild(fromTop: true); },
+            Updater.Available == null ? null : (Part.Updates, L.S("yeni sürüm hazır", "a new version is ready")));
         var content = part switch { Part.Shortcuts => Shortcuts(), Part.Updates => Updates(), _ => General() };
         return Frame(L.S("Ayarlar", "Settings"), L.S("Değişiklikler hemen uygulanır.", "Changes apply at once."), null, content, tabs);
     }
@@ -45,7 +46,7 @@ sealed class SettingsPage(MainWindow window) : Page(window)
             Settings.Theme, SetTheme).Named(L.S("Tema", "Theme"));
         var look = Ui.Rows(
             Ui.Row(L.S("Dil", "Language"), trailing: language, leading: Icon("lang")),
-            Ui.Row(L.S("Tema", "Theme"), SystemParameters.HighContrast ? L.S("Windows'un karşıtlık teması açıkken onun renkleri kullanılır.", "While a Windows contrast theme is on, its colours are used.") : null,
+            Ui.Row(L.S("Tema", "Theme"), SystemParameters.HighContrast ? L.S("Windows'un karşıtlık teması açıkken onun renkleri kullanılır.", "While a Windows contrast theme is on, its colors are used.") : null,
                 theme, Icon("color")));
 
         var work = Ui.Rows(
@@ -60,11 +61,11 @@ sealed class SettingsPage(MainWindow window) : Page(window)
             Ui.SwitchRow(L.S("Claude Code proje süresi", "Claude Code project time"), L.S("Zaman Çizelgesi'nde hangi projede ne kadar çalıştığını gösterir. 62 gün saklanır.", "Shows in the Timesheet how long you worked on each project. Kept for 62 days."),
                 Settings.TracksProjectTime, on => Then(() => Save(s => s.TracksProjectTime = on)), Icon("terminal")));
 
-        var help = Ui.Rows(Ui.Row(L.S("Başlangıç turu", "Getting started tour"), trailing: Ui.Button(L.S("Turu aç", "Open the tour"), () => new TourWindow(Controller) { Owner = Shell }.Show(), small: true), leading: Icon("tour")));
+        var help = Ui.Rows(Ui.Row(L.S("Başlangıç turu", "Getting started tour"), trailing: Ui.Button(L.S("Turu aç", "Open the tour"), () => ((App)Application.Current).ShowTour(Shell), small: true), leading: Icon("tour")));
 
         return Ui.Stack(24,
             Ui.Group(L.S("Görünüm", "Appearance"), look),
-            Ui.Group(L.S("Çalışma", "Behaviour"), work),
+            Ui.Group(L.S("Çalışma", "Behavior"), work),
             Ui.Group(L.S("Süre kaydı", "Time records"), time, L.S("Kayıtlar yalnız bu bilgisayarda durur. Kapatırsan önceki kayıtlar silinmez.", "Records stay on this computer. Earlier ones are kept when you turn this off.")),
             Ui.Group(L.S("Yardım", "Help"), help));
     }
@@ -102,8 +103,8 @@ sealed class SettingsPage(MainWindow window) : Page(window)
             Ui.Group("Lanes", Ui.Rows(
                 ShortcutRow(ShortcutTarget.Panel, Icon("window")),
                 ShortcutRow(ShortcutTarget.Palette, Icon("search")),
-                ShortcutRow(ShortcutTarget.NextAccount, Icon("arrowR"), L.S("Sonraki açık hesap", "Next account")),
-                ShortcutRow(ShortcutTarget.PreviousAccount, Icon("arrowL"), L.S("Önceki açık hesap", "Previous account")))),
+                ShortcutRow(ShortcutTarget.NextAccount, Icon("arrowR")),
+                ShortcutRow(ShortcutTarget.PreviousAccount, Icon("arrowL")))),
             Ui.Group(L.T("Accounts"), Ui.Rows(accounts.Select(p => ShortcutRow(ShortcutTarget.Profile(p.Id), new AccountBadge(p, 20))))));
 
         var inside = new (string Title, string Keys)[]
@@ -134,7 +135,7 @@ sealed class SettingsPage(MainWindow window) : Page(window)
         {
             var problem = Controller.SetShortcut(target, shortcut);
             // The box keeps the focus, which holds back the usual refresh, but only now Windows told whether the keys are free.
-            if (problem == null) Dispatcher.BeginInvoke(DispatcherPriority.Background, Rebuild);
+            if (problem == null) Dispatcher.BeginInvoke(DispatcherPriority.Background, () => Rebuild());
             return problem;
         }, title);
         if (!taken) return Ui.Row(Ui.Text(title, "Row"), box, icon);
@@ -151,7 +152,7 @@ sealed class SettingsPage(MainWindow window) : Page(window)
         Ui.Group(L.S("Sürüm", "Version"), VersionCard()),
         Ui.Group(L.S("Otomatik denetim", "Automatic checks"), Ui.Rows(
             Ui.SwitchRow(L.S("Yeni sürümü kendiliğinden ara", "Look for new versions automatically"),
-                L.S("Günde bir kez GitHub'a bakar. Yeni sürüm çıkınca haber verir, sen istemeden kurmaz.", "Looks on GitHub once a day. Tells you about a new version, and never installs it unasked."),
+                L.S("Açılışta ve günde bir kez GitHub'a bakar. Yeni sürüm çıkınca haber verir, sen istemeden kurmaz.", "Looks on GitHub at start and once a day. Tells you about a new version, and never installs it unasked."),
                 Settings.ChecksForUpdates, on => Then(() => Save(s => s.ChecksForUpdates = on)), Icon("sync")))));
 
     UIElement VersionCard()
@@ -206,8 +207,14 @@ sealed class SettingsPage(MainWindow window) : Page(window)
         var texts = Ui.Stack(4, Ui.Text(title, "Subtitle"), state);
         texts.VerticalAlignment = VerticalAlignment.Center;
         var about = new DockPanel { Children = { new LanesLogo(40).Margin(0, 0, 16).Docked(Dock.Left), texts } };
-        var buttons = Ui.Line(8, actions);
-        return Ui.Card(Ui.Stack(16, new BesidePanel(about, buttons, room: 240), progress), new Thickness(20, 16, 20, progress == null ? 16 : 20));
+        var card = new Grid { Children = { new BesidePanel(about, Ui.Line(8, actions), room: 240) } };
+        if (progress != null)
+        {
+            // In the card's padding, so that the card keeps its height while the bar comes and goes.
+            progress.VerticalAlignment = VerticalAlignment.Bottom;
+            card.Children.Add(progress.Margin(0, 0, 0, -10));
+        }
+        return Ui.Card(card);
     }
 
     /// <summary>The percentage and the bar. They follow the download by themselves, without the page being built again.</summary>
@@ -235,6 +242,7 @@ sealed class SettingsPage(MainWindow window) : Page(window)
             Updater.Problem.Busy => L.S("GitHub bu ağdan gelen istekleri bir süre için sınırladı. Bir saat sonra yeniden dene.", "GitHub limits requests from this network for a while. Try again in an hour."),
             Updater.Problem.BadAnswer => L.S("GitHub beklenmedik bir yanıt verdi. Biraz sonra yeniden dene.", "GitHub gave an unexpected answer. Try again a little later."),
             Updater.Problem.Disk => L.S("Kurulum dosyası kaydedilemedi. Diskte boş yer olduğundan emin ol.", "The installer couldn't be saved. Make sure there is free space on the disk."),
+            Updater.Problem.Unfinished => L.S("Kurulum tamamlanamadı. Yeniden dene ya da indirme sayfasından kur.", "The installer didn't finish. Try again, or install it from the download page."),
             Updater.Problem.Installer => L.S("Kurulum başlatılamadı. Bir güvenlik programı engellemiş olabilir.", "The installer couldn't start. A security program may have stopped it."),
             _ when installing => L.S("İndirme tamamlanamadı. İnternet bağlantını denetle.", "The download didn't finish. Check your internet connection."),
             _ => L.S("GitHub'a ulaşılamadı. İnternet bağlantını denetle.", "GitHub couldn't be reached. Check your internet connection."),

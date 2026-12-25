@@ -12,8 +12,12 @@ namespace Lanes.App;
 /// </summary>
 sealed class TitleStrip : Grid
 {
+    readonly Window window;
+    Button? maximise;
+
     public TitleStrip(Window window, string? title = "Lanes")
     {
+        this.window = window;
         Height = 40;
         if (title != null) Children.Add(new StackPanel
         {
@@ -27,19 +31,39 @@ sealed class TitleStrip : Grid
             Children = { new LanesLogo(20), Ui.Text(title, "Group").Margin(10, 0) },
         });
         foreach (var child in Children.OfType<StackPanel>().SelectMany(p => p.Children.OfType<FrameworkElement>())) child.VerticalAlignment = VerticalAlignment.Center;
-        if (!Theme.DrawsCaptionButtons && window.ResizeMode != ResizeMode.NoResize) return;
+        Buttons();
+        // Transparency can be turned on or off while the window is open, and the language changes the names.
+        Theme.Changed += Buttons;
+        window.StateChanged += (_, _) => ShowState();
+        window.Closed += (_, _) => Theme.Changed -= Buttons;
+    }
+
+    void Buttons()
+    {
+        foreach (var old in Children.OfType<StackPanel>().Where(p => p.HorizontalAlignment == HorizontalAlignment.Right).ToList()) Children.Remove(old);
+        maximise = null;
+        var resizes = window.ResizeMode != ResizeMode.NoResize;
+        if (resizes && !Theme.DrawsCaptionButtons) return;
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
-        if (window.ResizeMode != ResizeMode.NoResize)
+        if (resizes)
         {
-            buttons.Children.Add(Caption("M0,5.5 H10", L.S("Simge durumuna küçült", "Minimise"), () => window.WindowState = WindowState.Minimized));
-            var maximise = Caption("M0.5,0.5 H9.5 V9.5 H0.5 Z", L.S("Ekranı kapla", "Maximise"), () => window.WindowState = window.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized);
-            window.StateChanged += (_, _) => ((Path)maximise.Content).Data = Geometry.Parse(window.WindowState == WindowState.Maximized ? "M0.5,2.5 H7.5 V9.5 H0.5 Z M2.5,2.5 V0.5 H9.5 V7.5 H7.5" : "M0.5,0.5 H9.5 V9.5 H0.5 Z");
+            buttons.Children.Add(Caption("M0,5.5 H10", L.S("Simge durumuna küçült", "Minimize"), () => window.WindowState = WindowState.Minimized));
+            maximise = Caption("", L.S("Ekranı kapla", "Maximize"), () => window.WindowState = window.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized);
+            ShowState();
             buttons.Children.Add(maximise);
         }
         var close = Caption("M0.5,0.5 L9.5,9.5 M9.5,0.5 L0.5,9.5", L.S("Kapat", "Close"), window.Close);
         close.Tag = "close";
         buttons.Children.Add(close);
         Children.Add(buttons);
+    }
+
+    void ShowState()
+    {
+        if (maximise == null) return;
+        var isMaximised = window.WindowState == WindowState.Maximized;
+        ((Path)maximise.Content).Data = Geometry.Parse(isMaximised ? "M0.5,2.5 H7.5 V9.5 H0.5 Z M2.5,2.5 V0.5 H9.5 V7.5 H7.5" : "M0.5,0.5 H9.5 V9.5 H0.5 Z");
+        maximise.Named(isMaximised ? L.S("Önceki boyuta getir", "Restore") : L.S("Ekranı kapla", "Maximize"));
     }
 
     static Button Caption(string path, string title, Action action)

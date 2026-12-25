@@ -27,7 +27,6 @@ sealed class Sidebar(MainWindow window) : LiveView
     protected override UIElement Build()
     {
         var top = new StackPanel();
-        top.Children.Add(SearchButton());
         top.Children.Add(Row("overview", "home", L.S("Genel Bakış", "Overview")));
         top.Children.Add(Row("sessions", "history", L.S("Oturumlar", "Sessions")));
         top.Children.Add(Row("timesheet", "calendar", L.S("Zaman Çizelgesi", "Timesheet")));
@@ -51,14 +50,27 @@ sealed class Sidebar(MainWindow window) : LiveView
 
         var problems = HealthChecks.Problems(Controller);
         var bottom = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
-        bottom.Children.Add(Row("health", "health", L.S("Sistem Durumu", "Health"), problems > 0 ? Ui.Count(problems, Tone.Warn) : null));
+        bottom.Children.Add(Row("health", "health", L.S("Sistem Durumu", "Health"), problems > 0 ? Ui.Count(problems, Tone.Warn) : null,
+            problems > 0 ? (Tone.Warn, Format.Count(problems, "sorun", "problem", "problems")) : null));
         bottom.Children.Add(Row("privacy", "shield", L.S("Gizlilik", "Privacy")));
-        bottom.Children.Add(Row("settings", "settings", L.S("Ayarlar", "Settings"), Updater.Available != null ? UpdateDot() : null));
+        var update = Updater.Available != null;
+        bottom.Children.Add(Row("settings", "settings", L.S("Ayarlar", "Settings"), update ? Ui.Dot(Tone.Info) : null,
+            update ? (Tone.Info, L.S("yeni sürüm hazır", "a new version is ready")) : null));
 
-        var dock = new DockPanel { Margin = new Thickness(8, 0, 8, 8) };
-        dock.Children.Add(bottom.Docked(Dock.Bottom));
-        dock.Children.Add(new ScrollViewer { Content = top, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false });
-        return dock;
+        // Tab goes through the children in their order, so the upper part comes first.
+        var all = new Grid { Margin = new Thickness(8, 0, 8, 8), RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition(), new RowDefinition { Height = GridLength.Auto } } };
+        var list = new ScrollViewer { Content = top, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
+        // With many accounts the list goes on under the rows at the bottom; a line shows where.
+        var edge = Ui.Hairline().Margin(8);
+        edge.VerticalAlignment = VerticalAlignment.Bottom;
+        void ShowEdge() => edge.Visibility = list.VerticalOffset < list.ScrollableHeight - 1 ? Visibility.Visible : Visibility.Hidden;
+        list.ScrollChanged += (_, _) => ShowEdge();
+        ShowEdge();
+        all.Children.Add(SearchButton());
+        all.Children.Add(list.At(0, 1));
+        all.Children.Add(edge.At(0, 1));
+        all.Children.Add(bottom.At(0, 2));
+        return all;
     }
 
     UIElement SearchButton()
@@ -93,14 +105,18 @@ sealed class Sidebar(MainWindow window) : LiveView
         return line.Margin(10, 12, 4, 2);
     }
 
-    static UIElement UpdateDot()
+    /// <param name="mark">Something that waits for the user on this page, in words. A narrow sidebar shows it as a dot.</param>
+    RadioButton Row(string key, string icon, string title, UIElement? trailing = null, (Tone Tone, string About)? mark = null)
     {
-        var dot = new System.Windows.Shapes.Ellipse { Width = 8, Height = 8 }.Tip(L.S("Yeni sürüm hazır", "A new version is ready"));
-        dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Info");
-        return dot;
+        var glyph = new Glyph(icon, 20, "T2");
+        if (mark is not { } waits) return Row(key, glyph, title, trailing);
+        var about = $"{title}, {waits.About}";
+        if (!IsRail) return Row(key, glyph, title, trailing).Tip(about).Named(about);
+        var dot = Ui.Dot(waits.Tone).Margin(0, -3, -4, 0);
+        dot.HorizontalAlignment = HorizontalAlignment.Right;
+        dot.VerticalAlignment = VerticalAlignment.Top;
+        return Row(key, new Grid { Children = { glyph, dot } }, title, null).Tip(about).Named(about);
     }
-
-    RadioButton Row(string key, string icon, string title, UIElement? trailing = null) => Row(key, new Glyph(icon, 20, "T2"), title, trailing);
 
     RadioButton Row(string key, FrameworkElement icon, string title, UIElement? trailing)
     {
@@ -124,7 +140,7 @@ sealed class Sidebar(MainWindow window) : LiveView
             line.Children.Add(text);
             row.Content = line;
         }
-        row.Click += (_, _) => window.ShowPage(key);
+        row.Click += (_, _) => window.ShowPage(key, keepsFocus: true);
         return row.Named(title);
     }
 
@@ -135,24 +151,19 @@ sealed class Sidebar(MainWindow window) : LiveView
         var state = running ? L.S("açık", "open") : L.S("kapalı", "closed");
         if (account.IsResting(DateTimeOffset.Now) && account.LimitedUntil is { } until)
         {
-            trailing = Ui.Line(5, new Glyph("moon", 14, "T3"), Ui.Text(Format.Until(until), "Caption", "T3").Digits());
+            trailing = Ui.Line(5, new Glyph("moon", 14, "T2"), Ui.Text(Format.Until(until), "Caption").Digits());
             state = L.S($"dinleniyor, bitiş {Format.Until(until)}", $"resting until {Format.Until(until)}");
         }
         else
         {
             var today = Controller.FrontToday(account);
-            if (today >= 60) trailing = Ui.Text(Format.Clock(today), "Caption", "T3").Digits().Tip(L.S("Bugün önde geçen süre", "Time in front today"));
+            if (today >= 60) trailing = Ui.Text(Format.Clock(today), "Caption").Digits().Tip(L.S("Bugün önde geçen süre", "Time in front today"));
         }
         var row = Row("account:" + account.Id, new AccountBadge(account, 20, running), account.Name, trailing);
         row.Named($"{account.Name}, {state}");
         if (IsRail) row.Tip($"{account.Name}, {state}");
         row.MouseDoubleClick += (_, e) => { if (e.ChangedButton == MouseButton.Left) { e.Handled = true; Controller.Open(account); } };
         row.MouseRightButtonUp += (_, e) => { e.Handled = true; Menu.Show(window.AccountMenu(account, fromList: true), row, atPointer: true); };
-        row.KeyDown += (_, e) =>
-        {
-            if (e.Key == Key.Apps || e.Key == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift) { e.Handled = true; Menu.Show(window.AccountMenu(account, fromList: true), row); }
-            else if (e.Key == Key.Enter) { e.Handled = true; Controller.Open(account); }
-        };
-        return row;
+        return Menu.OnKeys(row, () => window.AccountMenu(account, fromList: true));
     }
 }

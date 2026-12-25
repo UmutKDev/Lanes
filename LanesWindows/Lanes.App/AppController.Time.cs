@@ -9,7 +9,8 @@ sealed partial class AppController
     readonly Dictionary<string, DateTime> dailyLimitWarned = new();
     readonly Dictionary<int, (TimeSpan Cpu, DateTime At)> cpuSamples = new();
     readonly Dictionary<string, DateTime> projectFileTimes = new();
-    (DateTime At, string FolderName)? lastProjectWrite;
+    /// <summary>The last write per account and project, so that sessions that work at the same time each keep their own stretch.</summary>
+    readonly Dictionary<string, DateTime> lastProjectWrites = new();
     DateTime lastTimeSave = DateTime.Now;
     DateTime lastProjectScan = DateTime.MinValue;
 
@@ -17,9 +18,10 @@ sealed partial class AppController
     {
         if (!force && DateTime.Now - lastTimeSave < TimeSpan.FromMinutes(1)) return;
         lastTimeSave = DateTime.Now;
-        if (frontNow != null && Settings.TracksFrontTime)
+        if (frontNow != null)
         {
-            FrontTime.Record(frontNow, frontSince, lastTimeSave);
+            // Time that passes while recording is off is never counted later.
+            if (Settings.TracksFrontTime) FrontTime.Record(frontNow, frontSince, lastTimeSave);
             frontSince = lastTimeSave;
         }
         var keep = Library.Profiles.Select(p => p.Id).ToHashSet();
@@ -30,7 +32,7 @@ sealed partial class AppController
             Json.WriteAtomic(DataFile("front-time.json"), FrontTime);
             Json.WriteAtomic(DataFile("project-time.json"), ProjectTime);
         }
-        catch (IOException e) { Trace.WriteLine(e.Message); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Trace.WriteLine("Time logs: " + e.Message); }
     }
 
     public void Shutdown()
@@ -52,8 +54,8 @@ sealed partial class AppController
                 if (seconds >= limit * 60 && dailyLimitWarned.GetValueOrDefault(profile.Id).Date != now.Date)
                 {
                     dailyLimitWarned[profile.Id] = now;
-                    Notify?.Invoke(profile.Name, L.S($"Bugün {FrontTimeLog.Describe(seconds)} kullandın; günlük sınırın {limit} dakika.",
-                        $"You used it for {FrontTimeLog.Describe(seconds)} today; your daily limit is {limit} minutes."), null);
+                    Notify?.Invoke(profile.Name, L.S($"Bugün {Format.Duration(seconds)} kullandın. Günlük sınırın {Format.Amount(limit)}.",
+                        $"You used it for {Format.Duration(seconds)} today. Your daily limit is {Format.Amount(limit)}."), null);
                 }
             }
             if (profile.IdleQuitMinutes is { } idle && idle > 0 && IsRunning(profile))
@@ -63,8 +65,8 @@ sealed partial class AppController
                 if (IdleQuitPolicy.ShouldQuit(idle, lastActive, now, frontNow == profile.Id, cpu))
                 {
                     Quit(profile);
-                    Notify?.Invoke(profile.Name, L.S($"{IdleQuitPolicy.Describe(idle)} kullanılmadığı için kapatıldı.",
-                        $"Quit after {IdleQuitPolicy.Describe(idle)} unused."), null);
+                    Notify?.Invoke(profile.Name, L.S($"{Format.Amount(idle)} kullanılmadığı için kapatıldı.",
+                        $"Quit because it wasn't used for {Format.Amount(idle)}."), null);
                 }
             }
         }
@@ -95,17 +97,18 @@ sealed partial class AppController
     {
         if (!Settings.TracksProjectTime || DateTime.Now - lastProjectScan < TimeSpan.FromSeconds(30)) return;
         lastProjectScan = DateTime.Now;
-        foreach (var profile in Library.ActiveProfiles)
+        foreach (var (projects, sharing) in ProjectFolders())
         {
-            var projects = Paths.ProjectsDirectory(profile);
+            var profile = sharing[0];
             if (!Directory.Exists(projects)) continue;
-            foreach (var session in ClaudeCodeSessionList.Read(projects).Sessions.Where(s => DateTime.Now - s.ModifiedAt < TimeSpan.FromMinutes(2)))
+            foreach (var session in ClaudeCodeSessionList.Read(projects).Sessions.Where(s => DateTime.Now - s.ModifiedAt < TimeSpan.FromMinutes(2)).OrderBy(s => s.ModifiedAt))
             {
                 var key = profile.Id + "/" + session.Id;
                 if (projectFileTimes.TryGetValue(key, out var seen) && seen >= session.ModifiedAt) continue;
                 projectFileTimes[key] = session.ModifiedAt;
-                ProjectTime.RecordWrite(profile.Id, session.ProjectFolderName, session.ModifiedAt, lastProjectWrite);
-                lastProjectWrite = (session.ModifiedAt, session.ProjectFolderName);
+                var project = profile.Id + "/" + session.ProjectFolderName;
+                ProjectTime.RecordWrite(profile.Id, session.ProjectFolderName, session.ModifiedAt, lastProjectWrites.TryGetValue(project, out var last) ? last : null);
+                lastProjectWrites[project] = session.ModifiedAt;
             }
         }
     }
@@ -126,11 +129,15 @@ sealed partial class AppController
 
     // MARK: Scenes
 
-    public void OpenScene(ProfileScene scene)
+    /// <summary>Opens the scene's accounts that aren't in the archive. False when none of them opened.</summary>
+    public bool OpenScene(ProfileScene scene)
     {
-        foreach (var profile in scene.Profiles(Library).Where(p => !p.IsArchived)) Open(profile);
+        var accounts = scene.Profiles(Library).Where(p => !p.IsArchived).ToList();
+        if (accounts.Count == 0) return false;
+        var opened = accounts.Count(p => Open(p)) > 0;
         Settings.SceneLastOpened[scene.Id] = DateTime.Now;
-        Settings.Save(Paths);
+        StoreSettings();
+        return opened;
     }
 
     bool startupScenesOpened;
@@ -146,8 +153,7 @@ sealed partial class AppController
         {
             if (scene.Schedule is { } schedule && schedule.IsDue(DateTime.Now, Settings.SceneLastOpened.TryGetValue(scene.Id, out var last) ? last : null))
             {
-                OpenScene(scene);
-                Notify?.Invoke("Lanes", L.S($"\"{scene.Name}\" sahnesi zamanı geldiği için açıldı.", $"Opened the \"{scene.Name}\" scene on schedule."), null);
+                if (OpenScene(scene)) Notify?.Invoke(scene.Name, L.S("Sahnenin zamanı geldi, hesapları açıldı.", "It's time for this scene. Its accounts are open."), null);
             }
         }
     }

@@ -28,7 +28,7 @@ public sealed record KeyShortcut(
         if (Modifiers.HasFlag(ShortcutModifiers.Alt)) parts.Add("Alt");
         if (Modifiers.HasFlag(ShortcutModifiers.Shift)) parts.Add("Shift");
         if (Modifiers.HasFlag(ShortcutModifiers.Windows)) parts.Add("Win");
-        parts.Add(Key);
+        parts.Add(Key == "Space" ? CoreText.L("Boşluk", "Space") : Key);
         return string.Join('+', parts);
     }
 

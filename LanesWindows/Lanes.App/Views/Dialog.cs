@@ -16,7 +16,6 @@ class Dialog : Window
         Theme.Prepare(this, WindowKind.Dialog);
         Title = title;
         Width = width;
-        MaxHeight = 720;
         SizeToContent = SizeToContent.Height;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var heading = Ui.Text(title, "Dialog", wrap: true).Margin(24, 20, 24, 0);
@@ -29,10 +28,14 @@ class Dialog : Window
         dock.Children.Add(heading.Docked(Dock.Top));
         dock.Children.Add(foot.Docked(Dock.Bottom));
         dock.Children.Add(new ScrollViewer { Content = Body.Margin(24, 12, 24, 24), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false });
-        var edge = new Border { Child = dock, BorderThickness = new Thickness(1) };
-        edge.SetResourceReference(Border.BorderBrushProperty, "PopLine");
-        Content = edge;
-        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && Keyboard.FocusedElement is not ShortcutBox) { e.Handled = true; Close(); } };
+        Content = Theme.Edge(dock);
+        PreviewKeyDown += (_, e) =>
+        {
+            // An open list and a field that waits for keys take Esc for themselves.
+            if (e.Key != Key.Escape || Keyboard.FocusedElement is ShortcutBox or ComboBoxItem or ComboBox { IsDropDownOpen: true }) return;
+            e.Handled = true;
+            Close();
+        };
     }
 
     /// <summary>The buttons, the main one first. It stands at the left of "Vazgeç", as in Windows.</summary>
@@ -61,6 +64,10 @@ class Dialog : Window
     {
         Owner = owner is { IsVisible: true } ? owner : null;
         if (Owner == null) WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        // The buttons at the bottom must not end up behind the taskbar, also when the dialog grows while it is open.
+        var room = Owner == null ? SystemParameters.WorkArea : Theme.RoomOf(Owner);
+        MaxHeight = Math.Min(720, room.Height - 24);
+        SizeChanged += (_, _) => { if (Top + ActualHeight > room.Bottom - 8) Top = Math.Max(room.Top, room.Bottom - 8 - ActualHeight); };
         var root = Owner?.Content as Grid;
         var smoke = new Border { IsHitTestVisible = false };
         smoke.SetResourceReference(Border.BackgroundProperty, "Smoke");

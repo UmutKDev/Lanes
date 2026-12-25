@@ -26,16 +26,15 @@ sealed class TourWindow : Window
     {
         Theme.Prepare(this, WindowKind.Main, resizes: false);
         this.controller = controller;
-        Title = L.S("Lanes, başlangıç turu", "Lanes, getting started");
         Width = 860;
         Height = 560;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
-        skip = Ui.Button(L.S("Turu atla", "Skip the tour"), Close, ButtonKind.Quiet);
-        back = Ui.Button(L.S("Geri", "Back"), () => Go(-1));
-        next = Ui.Button(L.S("Devam", "Next"), () => Go(1), ButtonKind.Primary);
-        open = Ui.Button(L.S("Lanes'i aç", "Open Lanes"), Close);
-        add = Ui.Button(L.T("AddAccount"), () => { Close(); ((App)Application.Current).AddAccount(); }, ButtonKind.Primary);
+        skip = Ui.Button("", Close, ButtonKind.Quiet);
+        back = Ui.Button("", () => Go(-1));
+        next = Ui.Button("", () => Go(1), ButtonKind.Primary);
+        open = Ui.Button("", Close);
+        add = Ui.Button("", () => { Close(); ((App)Application.Current).AddAccount(); }, ButtonKind.Primary);
         next.MinWidth = 80;
 
         var bottom = Ui.Split(dots, Ui.Line(8, skip, back, open, next, add));
@@ -54,12 +53,31 @@ sealed class TourWindow : Window
         Content = root;
 
         Loaded += (_, _) => (this.step == Steps - 1 ? add : next).Focus();
+        Theme.Changed += Restyle;
         Closed += (_, _) =>
         {
+            Theme.Changed -= Restyle;
             controller.Settings.FinishedTour = true;
             controller.SaveSettings();
         };
-        Show(Math.Clamp(step, 0, Steps - 1));
+        this.step = Math.Clamp(step, 0, Steps - 1);
+        Restyle();
+    }
+
+    /// <summary>Everything in the language and colours of now; they can change while the tour is open.</summary>
+    void Restyle()
+    {
+        Title = L.S("Lanes, başlangıç turu", "Lanes, getting started");
+        foreach (var (button, title) in new[]
+        {
+            (skip, L.S("Turu atla", "Skip the tour")), (back, L.S("Geri", "Back")), (next, L.S("Devam", "Next")),
+            (open, L.S("Lanes'i aç", "Open Lanes")), (add, L.T("AddAccount")),
+        })
+        {
+            ((TextBlock)button.Content).Text = title;
+            button.Named(title);
+        }
+        Show(step);
     }
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
@@ -139,7 +157,7 @@ sealed class TourWindow : Window
         L.S("Claude masaüstü uygulamasını birden çok hesapla aynı anda kullan. Hesap değiştirmek için çıkış yapman gerekmez.",
             "Use the Claude desktop app with several accounts at once. You never sign out to switch."),
         (Mark("folder"), L.S("Her hesabın kendi klasörü var", "Every account has its own folder"), L.S("Girişi ve ayarları ayrı durur.", "Its sign-in and settings stay apart.")),
-        (Mark("taskbar"), L.S("Her hesabın kendi düğmesi var", "Every account has its own button"), L.S("Görev çubuğunda rengiyle ve harfiyle görünür.", "You know it on the taskbar by its colour and letter.")),
+        (Mark("taskbar"), L.S("Her hesabın kendi düğmesi var", "Every account has its own button"), L.S("Görev çubuğunda rengiyle ve harfiyle görünür.", "You know it on the taskbar by its color and letter.")),
         (Mark("shield"), L.S("Verilerin bu bilgisayarda kalır", "Your data stays on this computer"), L.S("Lanes parolalarını ve sohbetlerini okumaz.", "Lanes doesn't read your passwords or chats.")));
 
     static UIElement SideBySide() => Words(L.S("Hesaplar yan yana", "Accounts side by side"),
@@ -164,9 +182,11 @@ sealed class TourWindow : Window
             (Number(3), L.S("Gelen kodu yeni pencereye yaz", "Type the code into the new window"), L.S("Kod her zaman doğru hesaba giriş yapar.", "The code always signs in to the right account.")));
     }
 
-    static UIElement More() => Words(L.S("Gerisi elinin altında", "The rest is close by"),
+    UIElement More() => Words(L.S("Gerisi elinin altında", "The rest is close by"),
         L.S("Şimdi ikinci hesabını ekleyebilir ya da önce Lanes'e göz atabilirsin.", "Add your second account now, or have a look around Lanes first."),
-        (Mark("search"), L.S("Ara ya da aç", "Search or open"), L.S("Ctrl+K ile hesap, klasör ya da oturum bul.", "Find an account, folder or session with Ctrl+K.")),
+        (Mark("search"), L.S("Ara ya da aç", "Search or open"), controller.Settings.Shortcuts.For(ShortcutTarget.Palette) is { } keys
+            ? L.S($"Her programdan {keys} ile hesap, klasör ya da oturum bul.", $"Find an account, folder or session from any program with {keys}.")
+            : L.S("Ctrl+K ile hesap, klasör ya da oturum bul.", "Find an account, folder or session with Ctrl+K.")),
         (Mark("scenes"), L.S("Sahneler", "Scenes"), L.S("Birlikte kullandığın hesapları tek tıkla aç.", "Open the accounts you use together with one click.")),
         (Mark("link"), L.S("Bağlantılar", "Links"), L.S("Claude bağlantılarını istediğin hesapta aç.", "Open Claude links in the account you choose.")));
 
@@ -333,7 +353,7 @@ sealed class TourWindow : Window
     }
 
     /// <summary>The palette, a scene and a link rule, as they look in Lanes.</summary>
-    static UIElement Tools()
+    UIElement Tools()
     {
         static Border Badges(params Demo[] accounts) => new() { Child = Ui.Line(4, accounts.Select(a => (UIElement)a.Badge(20)).ToArray()) };
         static FrameworkElement Found(Demo account, bool isOpen, bool selected)
@@ -342,7 +362,7 @@ sealed class TourWindow : Window
             if (selected) row.SetResourceReference(Border.BackgroundProperty, "AccSoft");
             return row.Margin(6, 0, 6);
         }
-        var search = Line(Ui.Split(Ui.Line(10, new Glyph("search", 16, "T2"), Ui.Text(L.S("Ara ya da aç", "Search or open"), "Body", "T3")), Ui.KeyCaps("Ctrl+K")).Margin(14, 0, 12), new Thickness(0, 0, 0, 1));
+        var search = Line(Ui.Split(Ui.Line(10, new Glyph("search", 16, "T2"), Ui.Text(L.S("Ara ya da aç", "Search or open"), "Body", "T3")), Ui.KeyCaps(controller.PaletteKeys)).Margin(14, 0, 12), new Thickness(0, 0, 0, 1));
         search.Height = 42;
         var palette = Floating(Ui.Stack(0, search, Found(Main, true, selected: true).Margin(6, 6, 6), Found(Work, true, selected: false), Found(Client, false, selected: false).Margin(6, 0, 6, 6)), 340);
         static ContentControl Card(string icon, string title, string text, UIElement right) => Floating(Ui.Row(title, text, right, new Glyph(icon, 20, "T2"), minHeight: 58), 340);

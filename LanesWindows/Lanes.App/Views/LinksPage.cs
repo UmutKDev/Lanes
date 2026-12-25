@@ -12,7 +12,7 @@ sealed class LinksPage(MainWindow window) : Page(window)
     /// <summary>How many more links a click on "Daha eskileri göster" brings.</summary>
     const int Batch = 60;
 
-    /// <summary>Badges and icons of what is switched off are as faint as disabled controls.</summary>
+    /// <summary>The badge and arrow of a rule that is switched off are as faint as disabled controls.</summary>
     const double Faded = 0.45;
 
     Part part;
@@ -45,7 +45,7 @@ sealed class LinksPage(MainWindow window) : Page(window)
 
     protected override UIElement Build()
     {
-        var tabs = Ui.Tabs([(Part.Rules, L.S("Kurallar", "Rules")), (Part.Log, L.S("Son bağlantılar", "Recent links"))], part, chosen => { part = chosen; Rebuild(); });
+        var tabs = Ui.Tabs([(Part.Rules, L.S("Kurallar", "Rules")), (Part.Log, L.S("Son bağlantılar", "Recent links"))], part, chosen => { part = chosen; Rebuild(fromTop: true); });
         return Frame(L.S("Bağlantılar", "Links"), L.S("claude:// bağlantılarının hangi hesapta açılacağını seç.", "Choose which account claude:// links open in."), null,
             part == Part.Log ? Log() : Routing(), tabs);
     }
@@ -58,12 +58,12 @@ sealed class LinksPage(MainWindow window) : Page(window)
         var routing = Ui.Rows(Ui.SwitchRow(L.S("Bağlantıları Lanes yönlendirsin", "Let Lanes route links"),
             L.S("Tarayıcıdan, Slack'ten ya da e-postadan gelen bağlantı seçtiğin hesapta açılır.", "A link from your browser, Slack or mail opens in the account you choose."),
             on, value => Then(() => Controller.SetLinkRouting(value)), new Glyph("link", 20, "T2")));
-        var choices = Ui.Stack(24, RuleList(on), Kinds());
-        choices.IsEnabled = on;
-        return Ui.Stack(24, routing, choices);
+        return Ui.Stack(24,
+            on ? routing : Ui.Stack(8, routing, Ui.Hint(L.S("Kuralları şimdiden hazırlayabilirsin. Yönlendirmeyi açınca geçerli olurlar.", "You can prepare the rules now. They apply once routing is on."))),
+            RuleList(), Kinds());
     }
 
-    UIElement RuleList(bool on)
+    UIElement RuleList()
     {
         var title = L.S("Program ve saat kuralları", "Program and time rules");
         if (Rules.Rules.Count == 0)
@@ -72,29 +72,31 @@ sealed class LinksPage(MainWindow window) : Page(window)
                 L.S("Bir kural, bağlantının geldiği programa ve saate bakar. Örneğin mesaide Slack'ten gelenler iş hesabında açılır.",
                     "A rule looks at the program a link comes from and at the time. Links from Slack can open in your work account during office hours."),
                 Ui.Button(L.S("Kural ekle", "Add rule"), () => Edit(null), icon: "add"));
-            empty.Children[0].Opacity = on ? 1 : Faded;
             return Ui.Group(title, Ui.Card(empty.Margin(24, 20, 24, 20), 0));
         }
-        return Ui.Group(title, Ui.Rows(Rules.Rules.Select((rule, i) => RuleRow(rule, i, on))),
+        return Ui.Group(title, Ui.Rows(Rules.Rules.Select((rule, i) => RuleRow(rule, i))),
             L.S("Yukarıdan aşağı denenir, ilk uyan kural geçerli olur.", "Tried from the top. The first one that matches decides."),
             Ui.Button(L.S("Kural ekle", "Add rule"), () => Edit(null), icon: "add", small: true));
     }
 
-    UIElement RuleRow(LinkRule rule, int index, bool on)
+    UIElement RuleRow(LinkRule rule, int index)
     {
         var name = LinkWords.Title(rule);
         var target = rule.TargetProfileId is { } id ? Controller.Library.Find(id) : null;
         var words = LinkWords.Describe(rule);
         var titles = Ui.Titles(name, words);
-        if (target is { IsArchived: true })
-            titles.Children.Add(Ui.Text(L.S("Hesap arşivde olduğu için bu kural atlanır.", "Skipped, because its account is in the archive."), "Caption", "Warn", wrap: true));
+        if (rule.TargetProfileId != null && target is not { IsArchived: false })
+            titles.Children.Add(Ui.Text(target == null ? L.S("Hesap silindiği için bu kural atlanır.", "Skipped, because its account was deleted.")
+                : L.S("Hesap arşivde olduğu için bu kural atlanır.", "Skipped, because its account is in the archive."), "Caption", "Warn", wrap: true));
         var to = LinkWords.Target(rule.TargetProfileId, Controller.Library);
         var arrow = new Glyph("arrowR", 16, "T3");
-        if (!on || !rule.IsEnabled) arrow.Opacity = to.Children[0].Opacity = Faded;
         if (!rule.IsEnabled)
+        {
+            arrow.Opacity = to.Children[0].Opacity = Faded;
             foreach (var text in titles.Children.OfType<TextBlock>().Concat(to.Children.OfType<TextBlock>())) text.SetResourceReference(TextBlock.ForegroundProperty, "T3");
+        }
         var leads = new DockPanel { Children = { arrow.Margin(0, 0, 12).Docked(Dock.Left), to } };
-        var more = Ui.MoreButton(() => RuleMenu(rule, index), L.S($"{name}, diğer", $"{name}, more"));
+        var more = Ui.MoreButton(() => RuleMenu(rule, index), L.S($"{name}, diğer", $"{name}, more")).AtEdge();
         if (Wide) to.Width = 168;
         else titles.Children.Add(leads.Margin(0, 6));
         var row = Ui.Row(titles, Wide ? Ui.Line(12, leads, more) : more,
@@ -121,7 +123,7 @@ sealed class LinksPage(MainWindow window) : Page(window)
     void Delete(LinkRule rule)
     {
         var name = LinkWords.Title(rule);
-        if (!Dialog.Confirm(Shell, L.S($"{name} kuralı silinsin mi?", $"Delete the {name} rule?"),
+        if (!Dialog.Confirm(Shell, L.S($"“{name}” silinsin mi?", $"Delete “{name}”?"),
             L.S("Bu kurala uyan bağlantılar bundan sonra sıradaki kurala ya da türüne göre açılır.", "Links that matched it will follow the next rule or the choice for their kind."),
             L.S("Sil", "Delete"), danger: true)) return;
         Rules.Rules.Remove(rule);
@@ -148,8 +150,10 @@ sealed class LinksPage(MainWindow window) : Page(window)
             Ui.Group(L.S("Türe göre", "By kind"), card,
                 L.S("Hiçbir kural uymazsa bağlantının türüne bakılır. Genel kural, hesabını ayrıca seçmediğin türler içindir.",
                     "When no rule matches, the kind of link decides. The general rule is for the kinds without a choice of their own.")),
-            Ui.Hint(L.S("Giriş ve bağlayıcı dönüşleri yönlendirilmez. Her zaman onları başlatan hesaba gider.",
-                "Sign-in and connector returns are not routed. They always go to the account that started them.")));
+            Ui.Hint(L.S("Öndeki hesap, ana hesap dışında en son kullandığın hesaptır. Başka bir hesap kullanmadıysan bağlantı ana hesapta açılır.",
+                "The account in front is the one you used last, apart from the main account. If you used no other, links open in the main account.")),
+            Ui.Hint(L.S("Giriş ve bağlayıcı dönüşleri bu kurallara uymaz. Son on dakikada önde olan hesaba, öyle bir hesap yoksa ana hesaba gider.",
+                "Sign-in and connector returns don't follow these rules. They go to the account that was in front in the last ten minutes, otherwise to the main account.")));
     }
 
     /// <summary>The account for one kind of link, or for the general rule. A kind without an entry follows the general rule; an entry of null means the account in front.</summary>
@@ -195,16 +199,29 @@ sealed class LinksPage(MainWindow window) : Page(window)
     {
         var time = Ui.Text(Format.Time(entry.ReceivedAt), "Body", "T2").Digits();
         var source = entry.Source is { Length: > 0 } program ? LinkWords.Program(program) : null;
-        var why = entry.Reason ?? (entry.Target == null ? entry.Outcome : "");
+        var why = (entry.Reason ?? (entry.Target == null ? entry.Outcome : "")).TrimEnd('.');
         FrameworkElement account = entry.Target != null ? LinkWords.Target(entry.Target, Controller.Library) : Ui.Text(L.S("Açılmadı", "Not opened"), "Body", "T3");
-        var more = source == null ? null : Ui.MoreButton(() => new Menu().Item(L.S("Bu programa kural ekle…", "Add a rule for this program…"), () => Edit(new LinkRule { SourceApps = [entry.Source!], TargetProfileId = entry.Target }), "add"),
-            L.S($"{entry.Kind}, diğer", $"{entry.Kind}, more"));
-        if (Wide) return Cells(44, time, Ui.Text(entry.Kind, "Row"), Ui.Text(source ?? "–", "Body", source == null ? "T3" : null), account, Ui.Hint(why), more);
+        var more = source == null ? null : Ui.MoreButton(() => LogMenu(entry), L.S($"{entry.Kind}, diğer", $"{entry.Kind}, more")).AtEdge();
+        if (Wide) return Cells(44, time, Ui.Text(entry.Kind, "Row").Tip(entry.Kind), Ui.Text(source ?? "–", "Body", source == null ? "T3" : null), account, Ui.Hint(why), more);
         account.Width = 112;
         time.Width = 40;
         // The account keeps its place in every line, also where there is no menu.
-        var trailing = Ui.Line(8, account, more ?? (UIElement)new Border { Width = 28 });
+        var trailing = Ui.Line(8, account, more ?? (UIElement)new Border { Width = 28 }.AtEdge());
         return Ui.Row(new BesidePanel(Ui.Titles(entry.Kind, source == null ? why : $"{source}. {why}"), trailing, gap: 12, room: 0), leading: time, minHeight: 52);
+    }
+
+    /// <summary>
+    /// What a link's program can get. A rule of its own for every time and kind decides already, and a new
+    /// one below it would never have its turn, so then only that rule can be changed.
+    /// </summary>
+    Menu LogMenu(LinkLogEntry entry)
+    {
+        var menu = new Menu();
+        var own = Rules.Rules.Where(r => r.SourceApps.Contains(entry.Source!, StringComparer.OrdinalIgnoreCase)).OrderByDescending(r => r.IsEnabled).ToList();
+        if (own.Count > 0) menu.Item(L.S("Bu programın kuralını düzenle…", "Edit the rule for this program…"), () => Edit(own[0]), "edit");
+        if (!own.Any(r => r is { IsEnabled: true, Window: null, Kinds.Count: 0 }))
+            menu.Item(L.S("Bu programa kural ekle…", "Add a rule for this program…"), () => Edit(new LinkRule { SourceApps = [entry.Source!], TargetProfileId = entry.Target }), "add");
+        return menu;
     }
 
     /// <summary>One line of the log's table; the columns are the same in every line.</summary>
@@ -237,6 +254,10 @@ static class LinkWords
 
     /// <summary>"Slack" for slack.exe; a program Lanes doesn't know keeps its file name.</summary>
     public static string Program(string exe) => Programs.FirstOrDefault(p => string.Equals(p.Exe, exe, StringComparison.OrdinalIgnoreCase)).Name ?? exe;
+
+    /// <summary>The programs in a text field. "Teams" is ms-teams.exe, because that is what the menu beside the field calls it.</summary>
+    public static List<string> Read(string text) => LinkRule.ReadPrograms(text, name =>
+        name is "yeni outlook" or "new outlook" ? "olk.exe" : Programs.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)).Exe);
 
     /// <summary>What a kind follows that has no account of its own.</summary>
     public static string General => L.S("Genel kural", "General rule");
@@ -321,7 +342,10 @@ sealed class LinkRuleDialog : Dialog
     {
         this.controller = controller;
         isNew = IsNew(controller, rule);
-        this.rule = rule ??= new LinkRule { TargetProfileId = (controller.Library.ActiveProfiles.FirstOrDefault(p => !p.IsDefault) ?? controller.Library.DefaultProfile)?.Id };
+        var first = (controller.Library.ActiveProfiles.FirstOrDefault(p => !p.IsDefault) ?? controller.Library.DefaultProfile)?.Id;
+        this.rule = rule ??= new LinkRule { TargetProfileId = first };
+        // A rule made from the log may lead to an account that is gone since.
+        if (isNew && rule.TargetProfileId is { } wanted && controller.Library.Find(wanted) is not { IsArchived: false }) rule.TargetProfileId = first;
         kinds = [.. rule.Kinds];
         target = rule.TargetProfileId;
         timed = rule.Window != null;
@@ -354,6 +378,7 @@ sealed class LinkRuleDialog : Dialog
             timed = on;
             hours.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
             programsError.Show(null);
+            NameFollows();
         }), hours));
 
         var account = LinkWords.TargetCombo(controller.Library, target, value => target = value, L.S("Açılacak hesap", "Account to open"), width: double.NaN);
@@ -378,7 +403,11 @@ sealed class LinkRuleDialog : Dialog
     static bool IsNew(AppController controller, LinkRule? rule) => rule == null || controller.Settings.LinkRules.Rules.All(r => r.Id != rule.Id);
 
     /// <summary>An unnamed rule shows the name it is going to have.</summary>
-    void NameFollows() => Field.SetPlaceholder(name, LinkWords.OwnName(new LinkRule { SourceApps = LinkRule.ReadPrograms(programs.Text), Kinds = [.. kinds.Order()] }));
+    void NameFollows()
+    {
+        var now = new LinkRule { SourceApps = LinkWords.Read(programs.Text), Kinds = [.. kinds.Order()] };
+        Field.SetPlaceholder(name, timed || now.SourceApps.Count > 0 || now.Kinds.Count > 0 ? LinkWords.OwnName(now) : L.S("Örneğin İş saatleri", "Such as Office hours"));
+    }
 
     /// <summary>Says what a range means whose end is not after its start.</summary>
     void TellNight()
@@ -386,14 +415,14 @@ sealed class LinkRuleDialog : Dialog
         var (from, to) = (Format.ParseTime(start.Text), Format.ParseTime(end.Text));
         night.Text = from is not { } a || to is not { } b || a < b ? ""
             : a == b ? L.S("Bütün gün geçerli olur.", "Applies all day.")
-            : L.S($"Ertesi gün {Format.Time(b)} ile biter.", $"Ends at {Format.Time(b)} the next day.");
+            : L.S($"Bitiş ertesi gün {Format.Time(b)}.", $"Ends at {Format.Time(b)} the next day.");
         night.Visibility = night.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>Common programs and the ones links came from lately. A click adds one to the field or takes it out.</summary>
     Menu ProgramMenu()
     {
-        var chosen = LinkRule.ReadPrograms(programs.Text);
+        var chosen = LinkWords.Read(programs.Text);
         var menu = new Menu();
         void Add(string title, string exe) => menu.Item(title, () =>
         {
@@ -406,15 +435,16 @@ sealed class LinkRuleDialog : Dialog
         var others = controller.LinkLog.Entries.Select(e => e.Source?.ToLowerInvariant()).OfType<string>().Distinct().Where(exe => LinkWords.Program(exe) == exe).Take(5).ToList();
         if (others.Count > 0) menu.Line().Caption(L.S("Son bağlantılardan", "From recent links"));
         foreach (var exe in others) Add(exe, exe);
+        foreach (var item in menu.Items.OfType<MenuItem>()) item.IsCheckable = true;
         return menu;
     }
 
     void Save()
     {
-        var apps = LinkRule.ReadPrograms(programs.Text);
+        var apps = LinkWords.Read(programs.Text);
         var (from, to) = (Format.ParseTime(start.Text), Format.ParseTime(end.Text));
         if (!FieldError.Passes(
-            (programsError, apps.Count > 0 || kinds.Count > 0 || timed, L.S("Bir program, bağlantı türü ya da saat seç.", "Choose a program, a kind of link or a time.")),
+            (programsError, apps.Count > 0 || kinds.Count > 0 || timed, L.S("Program, tür ve saat birlikte boş kalamaz. En az birini seç.", "Program, kind and time can't all be empty. Choose at least one.")),
             (timeError, !timed || from != null && to != null, L.S("Saatleri 09.30 gibi yaz.", "Write the times like 09:30.")))) return;
         var saved = new LinkRule { Id = rule.Id, IsEnabled = rule.IsEnabled, SourceApps = apps, Kinds = [.. kinds.Order()], TargetProfileId = target };
         if (timed) saved.Window = new LinkTimeWindow { StartMinute = from!.Value, EndMinute = to!.Value, Weekdays = days };

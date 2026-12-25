@@ -42,6 +42,7 @@
   <SolidColorBrush x:Key="Seg" Color="#FFE6E9EF" />
   <SolidColorBrush x:Key="SegLine" Color="#FFD5DAE3" />
   <SolidColorBrush x:Key="SegOn" Color="#FFFFFFFF" />
+  <SolidColorBrush x:Key="SegOnT" Color="#FF17191E" />
   <SolidColorBrush x:Key="SwOff" Color="#FF747C8A" />
   <SolidColorBrush x:Key="Knob" Color="#FFFFFFFF" />
   <SolidColorBrush x:Key="Track" Color="#FFE3E7ED" />
@@ -62,6 +63,7 @@
   <SolidColorBrush x:Key="BadLine" Color="#FFF3CBC6" />
   <SolidColorBrush x:Key="BadFill" Color="#FFB42318" />
   <SolidColorBrush x:Key="BadFillH" Color="#FFC73226" />
+  <SolidColorBrush x:Key="BadFillT" Color="#FFFFFFFF" />
   <SolidColorBrush x:Key="Info" Color="#FF2458D3" />
   <SolidColorBrush x:Key="InfoSoft" Color="#FFE8EEFC" />
   <SolidColorBrush x:Key="InfoLine" Color="#FFC9D7F8" />

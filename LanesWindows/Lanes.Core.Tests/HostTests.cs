@@ -131,6 +131,42 @@ public class BrowserHostTests
         Assert.Equal("x", back.LinkRules.ByKind[LinkKind.Code]);
         Assert.NotNull(back.Shortcuts.For(ShortcutTarget.Panel));
     }
+
+    [Fact]
+    public void BrokenSettingsAreKeptAndTheBackupIsUsed()
+    {
+        var dir = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var paths = new ProfilePaths(dir, dir, dir);
+            Assert.False(LanesSettings.Load(paths).FromBackup);
+            new LanesSettings { Language = AppLanguage.English }.Save(paths);
+            File.WriteAllText(LanesSettings.FileFor(paths), "{ \"language\": ");
+            var back = LanesSettings.Load(paths);
+            Assert.Equal(AppLanguage.English, back.Language);
+            Assert.True(back.FromBackup);
+            Assert.Equal("{ \"language\": ", File.ReadAllText(back.SetAside!));
+
+            // Saved once, everything is as before.
+            back.Save(paths);
+            back = LanesSettings.Load(paths);
+            Assert.Equal(AppLanguage.English, back.Language);
+            Assert.False(back.FromBackup);
+            Assert.Null(back.SetAside);
+
+            // With both files broken Lanes starts with new settings and says so.
+            foreach (var file in new[] { LanesSettings.FileFor(paths), LanesSettings.BackupFor(paths) }) File.WriteAllText(file, "x");
+            back = LanesSettings.Load(paths);
+            Assert.False(back.FromBackup);
+            Assert.NotNull(back.SetAside);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+            // Off Windows a backslash is part of a file's name, so the files are beside the folder.
+            foreach (var file in Directory.GetFiles(Path.GetDirectoryName(dir)!, Path.GetFileName(dir) + "*")) File.Delete(file);
+        }
+    }
 }
 
 public class ArgumentTests

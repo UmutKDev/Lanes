@@ -41,7 +41,7 @@ public static class ClaudeCodeCommand
             sb.Append($"$env:{LaunchPlanner.ClaudeConfigDirVariable} = {PowerShellQuote(configDir)}; ");
         else
             sb.Append($"Remove-Item Env:{LaunchPlanner.ClaudeConfigDirVariable} -ErrorAction SilentlyContinue; ");
-        sb.Append($"$Host.UI.RawUI.WindowTitle = {PowerShellQuote("Claude Code · " + profile.Name)}; ");
+        sb.Append($"$Host.UI.RawUI.WindowTitle = {PowerShellQuote("Claude Code, " + profile.Name)}; ");
         var start = folder ?? profile.DefaultProjectFolder;
         if (!string.IsNullOrWhiteSpace(start)) sb.Append($"Set-Location -LiteralPath {PowerShellQuote(start)}; ");
         sb.Append("claude");
@@ -65,7 +65,7 @@ public static class ClaudeCodeCommand
         return
         [
             "-w", "0", "new-tab",
-            "--title", "Claude Code · " + profile.Name,
+            "--title", "Claude Code, " + profile.Name,
             "--tabColor", $"#{r:X2}{g:X2}{b:X2}",
             "--suppressApplicationTitle",
             powershell, "-NoExit", "-NoLogo", "-EncodedCommand", Encoded(script),

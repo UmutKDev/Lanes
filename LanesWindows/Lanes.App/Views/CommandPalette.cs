@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -75,9 +76,7 @@ sealed class CommandPalette : Window
         dock.Children.Add(Ui.Hairline().Docked(Dock.Top));
         dock.Children.Add(footer.Docked(Dock.Bottom));
         dock.Children.Add(list);
-        var edge = new Border { Child = dock, BorderThickness = new Thickness(1) };
-        edge.SetResourceReference(Border.BorderBrushProperty, "PopLine");
-        Content = edge;
+        Content = Theme.Edge(dock);
 
         this.query.TextChanged += (_, _) =>
         {
@@ -155,8 +154,8 @@ sealed class CommandPalette : Window
     /// <summary>Claude Code with every account, in its start folder and in each recent folder it may use.</summary>
     IEnumerable<Entry> Code() => controller.Library.ActiveProfiles.SelectMany(account =>
     {
-        var start = account.DefaultProjectFolder;
-        var own = new Entry(Group.Code, "code:" + account.Id, "Claude Code", $"{account.Name}, {(start != null ? WindowsPath.FileName(start) : L.S("ev klasörü", "home folder"))}",
+        var start = AppController.StartFolder(account);
+        var own = new Entry(Group.Code, "code:" + account.Id, "Claude Code", $"{account.Name}, {(start != null ? WindowsPath.FileName(start) : L.S("kullanıcı klasörü", "home folder"))}",
             () => new AccountBadge(account, 24), L.S("Terminalde aç", "Open in a terminal"), () => controller.OpenClaudeCode(account))
         { Also = $"{account.Name}, {start}" };
         return controller.Settings.RecentFolders.Paths.Where(f => account.AllowsFolder(f) && (start == null || !WindowsPath.Same(start, f)))
@@ -310,7 +309,12 @@ sealed class CommandPalette : Window
         // The first row brings the title above it along.
         if (index == 0) list.ScrollIntoView(list.Items[0]);
         else if (index > 0) rows[index].Row.BringIntoView();
-        footer.Child = Footer(index >= 0 ? rows[index].Entry : null);
+        var entry = index >= 0 ? rows[index].Entry : null;
+        footer.Child = Footer(entry);
+        // The cursor stays in the field, so a screen reader has to be told which row Enter opens.
+        if (entry != null)
+            UIElementAutomationPeer.CreatePeerForElement(query)?.RaiseNotificationEvent(AutomationNotificationKind.Other, AutomationNotificationProcessing.MostRecent,
+                AutomationProperties.GetName(rows[index].Row), "palette");
     }
 
     static UIElement Footer(Entry? entry)

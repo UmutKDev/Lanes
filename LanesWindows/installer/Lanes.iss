@@ -60,7 +60,7 @@ Name: "{userdesktop}\Lanes"; Filename: "{app}\Lanes.exe"; Tasks: desktopicon
 [Run]
 Filename: "{app}\Lanes.exe"; Description: "{cm:LaunchProgram,Lanes}"; Flags: nowait postinstall skipifsilent
 ; An update started from Lanes runs silently and asks for Lanes to start again.
-Filename: "{app}\Lanes.exe"; Parameters: "--hidden"; Flags: nowait; Check: Relaunch
+Filename: "{app}\Lanes.exe"; Flags: nowait; Check: Relaunch
 
 [UninstallRun]
 Filename: "{app}\Lanes.exe"; Parameters: "--uninstall-cleanup"; Flags: waituntilterminated; RunOnceId: "LanesCleanup"
@@ -69,4 +69,21 @@ Filename: "{app}\Lanes.exe"; Parameters: "--uninstall-cleanup"; Flags: waituntil
 function Relaunch: Boolean;
 begin
   Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
+end;
+
+var
+  Done: Boolean;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssDone then Done := True;
+end;
+
+{ An update that stops halfway starts the Lanes that is there and lets it say so. It would be gone without a word otherwise. }
+procedure DeinitializeSetup;
+var
+  Code: Integer;
+begin
+  if Relaunch and not Done then
+    Exec(ExpandConstant('{localappdata}\Programs\Lanes\Lanes.exe'), '--update-failed', '', SW_SHOWNORMAL, ewNoWait, Code);
 end;

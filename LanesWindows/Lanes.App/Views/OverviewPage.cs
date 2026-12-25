@@ -13,6 +13,20 @@ sealed class OverviewPage(MainWindow window) : Page(window)
 
     List<Profile> Accounts => Controller.Library.ActiveProfiles.ToList();
 
+    /// <summary>Whether there is room for a button for each scene and for the state column of the table.</summary>
+    bool wide = true;
+
+    /// <summary>Builds for the width there is before anything is drawn.</summary>
+    protected override Size MeasureOverride(Size available)
+    {
+        if (available.Width >= 760 != wide)
+        {
+            wide = !wide;
+            Rebuild();
+        }
+        return base.MeasureOverride(available);
+    }
+
     protected override UIElement Build()
     {
         var accounts = Accounts;
@@ -27,7 +41,7 @@ sealed class OverviewPage(MainWindow window) : Page(window)
         Add(accounts.Count >= TableFrom ? Table(accounts) : Tiles(accounts));
         if (accounts.Count == 1) Add(FirstSteps());
         var sessions = Sessions();
-        var week = WeekCard(accounts);
+        var week = WeekCard();
         if (sessions != null && week != null) Add(new TilePanel(340, 12) { Children = { sessions, week } });
         else Add(sessions ?? week);
         return Frame(L.S("Genel Bakış", "Overview"), subtitle, Actions(), body);
@@ -36,16 +50,17 @@ sealed class OverviewPage(MainWindow window) : Page(window)
     IEnumerable<UIElement> Actions()
     {
         var scenes = Controller.Library.Scenes;
-        if (scenes.Count is 1 or 2)
+        if (wide && scenes.Count is 1 or 2 && scenes.All(s => s.Name.Length <= 20))
             foreach (var scene in scenes) yield return Ui.Button(scene.Name, () => Controller.OpenScene(scene), icon: "play").Tip(SceneTip(scene));
-        else if (scenes.Count > 2)
+        else if (scenes.Count > 0)
             yield return Ui.MenuButton(L.S("Sahne aç", "Open a scene"), () =>
             {
                 var menu = new Menu();
                 foreach (var scene in scenes) menu.Item(scene.Name, () => Controller.OpenScene(scene), "scenes");
                 return menu;
             }, icon: "scenes");
-        yield return Ui.Button(L.T("AddAccount"), Shell.AddAccount, icon: "add");
+        // With one account the card under its tile has this button.
+        if (Accounts.Count != 1) yield return Ui.Button(L.T("AddAccount"), Shell.AddAccount, icon: "add");
     }
 
     string SceneTip(ProfileScene scene) => L.S("Sahneyi açar: ", "Opens the scene: ") + string.Join(", ", scene.Profiles(Controller.Library).Select(p => p.Name));
@@ -64,7 +79,7 @@ sealed class OverviewPage(MainWindow window) : Page(window)
         if (Controller.LoadError != null)
             yield return Ui.InfoBar(Tone.Bad, L.S("Hesap listesi okunamadı", "The account list couldn't be read"),
                 L.S("Lanes eski dosyayı kendi klasöründe sakladı ve boş bir listeyle başladı.", "Lanes kept the old file in its folder and started with an empty list."),
-                Ui.Button(L.S("Klasörü aç", "Open the folder"), () => AppController.OpenInExplorer(Controller.Paths.Root), small: true));
+                Ui.Button(L.S("Klasörü aç", "Open the folder"), () => Controller.ShowFolder(Controller.Paths.Root, ours: true), small: true));
         if (Updater.Available is { } release)
             yield return Ui.InfoBar(Tone.Info, L.S($"Lanes {release.Version.ToString(3)} hazır", $"Lanes {release.Version.ToString(3)} is ready"), null,
                 Ui.Button(L.S("Güncelle", "Update"), () => Shell.ShowPage("settings:updates"), small: true));
@@ -86,7 +101,7 @@ sealed class OverviewPage(MainWindow window) : Page(window)
         {
             var bar = new Border { Height = 8, CornerRadius = new CornerRadius(4), Background = AccountColors.Chart(account.Color) };
             var time = new FactsPanel(4, Ui.Duration(seconds), account.DailyLimitMinutes is { } m and > 0 ? Ui.Text("/ " + Format.Duration(m * 60), "Body", "T2").Digits() : null);
-            shares.Children.Add(SharePanel.Weigh(Ui.Stack(0, bar, Ui.Text(account.Name, "Caption").Margin(0, 8), time), seconds));
+            shares.Children.Add(SharePanel.Weigh(Ui.Stack(0, bar, Ui.Text(account.Name, "Caption").Margin(0, 8, 4), time), seconds));
         }
         return Ui.Card(new SidePanel(total, shares, 192, 16, 460, sideFirst: true), new Thickness(20, 16, 20, 14));
     }
@@ -95,7 +110,7 @@ sealed class OverviewPage(MainWindow window) : Page(window)
 
     UIElement Tiles(List<Profile> accounts)
     {
-        var panel = new TilePanel(320, 12);
+        var panel = new TilePanel(320, 12, Math.Min(2, accounts.Count));
         foreach (var account in accounts) panel.Children.Add(Tile(account));
         return panel;
     }
@@ -112,9 +127,10 @@ sealed class OverviewPage(MainWindow window) : Page(window)
 
     Button OpenButton(Profile account)
     {
-        var button = Ui.Button(Controller.IsRunning(account) ? L.T("BringForward") : L.T("Open"), () => Controller.Open(account), small: true);
+        var title = Controller.IsRunning(account) ? L.T("BringForward") : L.T("Open");
+        var button = Ui.Button(title, () => Controller.Open(account), small: true);
         button.MinWidth = 84;
-        return button;
+        return button.Named($"{account.Name}, {title}");
     }
 
     UIElement Tile(Profile account)
@@ -122,11 +138,11 @@ sealed class OverviewPage(MainWindow window) : Page(window)
         var running = Controller.IsRunning(account);
         var name = Ui.Titles(account.Name, Detail(account), "Tile", wrap: false);
         var state = (FrameworkElement)StateOf(account);
-        var top = new DockPanel { Children = { new AccountBadge(account, 40, running, running).Margin(0, 0, 14).Docked(Dock.Left), state.Margin(12, 2).Docked(Dock.Right), name } };
+        var top = new DockPanel { Children = { new AccountBadge(account, 40, running, running).Margin(0, 0, 14).Docked(Dock.Left), state.Margin(12, 4).Docked(Dock.Right), name } };
         state.VerticalAlignment = VerticalAlignment.Top;
 
         var actions = Ui.Line(4, OpenButton(account),
-            Ui.Button("Claude Code", () => Controller.OpenClaudeCode(account), ButtonKind.Quiet, "terminal", small: true),
+            Ui.Button("Claude Code", () => Controller.OpenClaudeCode(account), ButtonKind.Quiet, "terminal", small: true).Named($"{account.Name}, Claude Code"),
             Ui.MoreButton(() => Shell.AccountMenu(account, fromList: false), L.S($"{account.Name}, diğer", $"{account.Name}, more")));
         var bottom = new ExtraPanel(actions, WeekOf(account, 28, 8, 4));
         actions.HorizontalAlignment = HorizontalAlignment.Left;
@@ -154,14 +170,17 @@ sealed class OverviewPage(MainWindow window) : Page(window)
 
     UIElement Table(List<Profile> accounts)
     {
+        var weeks = accounts.ToDictionary(a => a.Id, a => WeekOf(a, 24, 6, 3));
         return Ui.Rows(accounts.Select(account =>
         {
             var running = Controller.IsRunning(account);
             var state = (FrameworkElement)StateOf(account);
             state.Width = 170;
-            var trailing = Ui.Line(16, ActualWidth > 760 ? state : null, WeekOf(account, 24, 6, 3), Ui.Line(2, OpenButton(account),
-                Ui.IconButton("terminal", $"Claude Code, {account.Name}", () => Controller.OpenClaudeCode(account)),
-                Ui.MoreButton(() => Shell.AccountMenu(account, fromList: false), L.S($"{account.Name}, diğer", $"{account.Name}, more"))));
+            // An account without time this week keeps the place of its bars, so that the columns stand under each other.
+            var week = weeks.Values.All(w => w == null) ? null : new Border { Width = 60, Child = weeks[account.Id] };
+            var trailing = Ui.Line(16, wide ? state : null, week, Ui.Line(2, OpenButton(account),
+                Ui.IconButton("terminal", "Claude Code", () => Controller.OpenClaudeCode(account)).Named($"{account.Name}, Claude Code"),
+                Ui.MoreButton(() => Shell.AccountMenu(account, fromList: false), L.S($"{account.Name}, diğer", $"{account.Name}, more")))).AtEdge();
             return Interactive(Ui.Row(Ui.Titles(account.Name, Detail(account), wrap: false), trailing, new AccountBadge(account, 32, running), minHeight: 56), account);
         }));
     }
@@ -169,27 +188,28 @@ sealed class OverviewPage(MainWindow window) : Page(window)
     /// <summary>With only the main account there is nothing to compare yet, so the page says what a second one gives.</summary>
     UIElement FirstSteps() => Ui.Card(Ui.Empty("personAdd", L.S("İkinci hesabını ekle", "Add your second account"),
         L.S("Lanes ona ayrı bir klasör, renk ve görev çubuğu düğmesi verir. Bir kez giriş yaparsın, sonra iki Claude yan yana çalışır.",
-            "Lanes gives it a folder, a colour and a taskbar button of its own. Sign in once, then both Claudes run side by side."),
+            "Lanes gives it a folder, a color and a taskbar button of its own. Sign in once, then both Claudes run side by side."),
         Ui.Button(L.T("AddAccount"), Shell.AddAccount, ButtonKind.Primary, "add")), 0);
 
     // MARK: Sessions and the week
 
     UIElement? Sessions()
     {
-        var rows = Controller.Sessions(60).Take(4).ToList();
+        var rows = Controller.Sessions(4);
         if (rows.Count == 0) return null;
         var card = Ui.Rows(rows.Select(row => Ui.Row(
             Ui.Titles(SessionsPage.TitleOf(row), $"{SessionsPage.ProjectOf(row)}, {Format.Ago(row.Session.ModifiedAt)}", wrap: false),
-            Ui.IconButton("play", L.S("Terminalde sürdür", "Resume in a terminal"), () => Controller.ResumeSession(row)),
+            SessionsPage.ResumeButton(Controller, row).AtEdge(),
             new AccountBadge(row.Profile, 24), minHeight: 52)));
         return Ui.Group(L.S("Son oturumlar", "Recent sessions"), card, action: Ui.Link(L.S("Tümü", "All"), () => Shell.ShowPage("sessions")));
     }
 
-    UIElement? WeekCard(List<Profile> accounts)
+    /// <summary>The week of every account, also of one that went into the archive since: its hours count in the Timesheet as well.</summary>
+    UIElement? WeekCard()
     {
         if (!Controller.Settings.TracksFrontTime) return null;
         var monday = Timesheet.WeekStartContaining(DateTime.Today);
-        var weeks = accounts.Select(p => (Account: p, Days: Controller.FrontWeek(p, monday))).Where(x => x.Days.Sum() >= 60).ToList();
+        var weeks = Controller.Library.Profiles.Select(p => (Account: p, Days: Controller.FrontWeek(p, monday))).Where(x => x.Days.Sum() >= 60).ToList();
         if (weeks.Count == 0) return null;
         const double height = 128;
         var most = Math.Max(Enumerable.Range(0, 7).Max(d => weeks.Sum(w => w.Days[d])), 3600);
@@ -207,8 +227,9 @@ sealed class OverviewPage(MainWindow window) : Page(window)
             if (day <= DateTime.Today) column.Tip($"{Format.Day(day)} {Format.Duration(weeks.Sum(w => w.Days[d]))}");
             bars.Children.Add(column.At(d));
         }
-        var legend = Ui.Stack(4, weeks.Take(6).Select(w => (UIElement)Ui.Line(8, Charts.Swatch(w.Account.Color), Ui.Text(w.Account.Name, "Caption"))).ToArray());
+        var legend = Ui.Stack(4, weeks.Take(6).Select(w => (UIElement)Ui.IconText(Charts.Swatch(w.Account.Color), Ui.Text(w.Account.Name, "Caption").Tip(w.Account.Name), 8)).ToArray());
         legend.VerticalAlignment = VerticalAlignment.Bottom;
+        legend.MaxWidth = 130;
         var numbers = new DockPanel { LastChildFill = false, Children = { Ui.Stack(0, Ui.Duration(weeks.Sum(w => w.Days.Sum()), "Number"), Ui.Text(L.S("Claude önde", "Claude in front"), "Caption")).Docked(Dock.Top), legend.Docked(Dock.Bottom) } };
         var card = Ui.Card(new DockPanel { Children = { numbers.Margin(0, 0, 20).Docked(Dock.Left), bars } }, new Thickness(20, 16, 16, 14));
         card.MinHeight = 4 * 52 + 5;

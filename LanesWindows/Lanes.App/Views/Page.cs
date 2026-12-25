@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -50,19 +51,29 @@ abstract class LiveView : ContentControl
     }
 
     /// <summary>Builds the content at once, for changes the user asked for in this view.</summary>
-    protected void Rebuild()
+    /// <param name="fromTop">For another tab: it starts at its top.</param>
+    protected void Rebuild(bool fromTop = false)
     {
         pending = false;
         retry?.Stop();
         var offsets = Scrollers().Select(s => s.VerticalOffset).ToList();
-        var focus = FocusPath();
+        var focus = Focused();
         Content = Build();
-        if (offsets.Any(o => o > 0))
+        if (!fromTop && offsets.Any(o => o > 0))
         {
             UpdateLayout();
             foreach (var (viewer, offset) in Scrollers().Zip(offsets)) viewer.ScrollToVerticalOffset(offset);
         }
-        if (focus != null) Dispatcher.BeginInvoke(DispatcherPriority.Input, () => Focus(focus));
+        if (focus != null) Dispatcher.BeginInvoke(DispatcherPriority.Input, () => InPlace(() => Focus(focus)));
+    }
+
+    /// <summary>Gives a control the keyboard back without scrolling to it: the user may be reading elsewhere by now.</summary>
+    protected void InPlace(Action focus)
+    {
+        var kept = Scrollers().Select(s => (Viewer: s, s.VerticalOffset)).ToList();
+        focus();
+        UpdateLayout();
+        foreach (var (viewer, offset) in kept) viewer.ScrollToVerticalOffset(offset);
     }
 
     /// <summary>What the user can scroll: the page's own viewers and those of lists, but not the ones inside text fields.</summary>
@@ -93,29 +104,58 @@ abstract class LiveView : ContentControl
             || Find<ComboBox>(this).Any(c => c.IsDropDownOpen);
     }
 
-    // The way from this view down to the focused control, as child numbers.
-    List<int>? FocusPath()
+    // MARK: The keyboard's place
+
+    /// <summary>The focused control: the way down to it from this view as child numbers, and what it is.</summary>
+    sealed record Place(List<int> Path, Type Type, string Name)
     {
-        if (!IsKeyboardFocusWithin || Keyboard.FocusedElement is not DependencyObject focused) return null;
-        var path = new List<int>();
-        for (var at = focused; at != this; at = VisualTreeHelper.GetParent(at))
-        {
-            if (at is not Visual || VisualTreeHelper.GetParent(at) is not { } parent) return null;
-            var index = Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(parent)).FirstOrDefault(i => VisualTreeHelper.GetChild(parent, i) == at, -1);
-            path.Insert(0, index);
-        }
-        return path;
+        public bool IsAt(Control control) => control.GetType() == Type && AutomationProperties.GetName(control) == Name;
     }
 
-    void Focus(List<int> path)
+    Place? Focused()
     {
-        DependencyObject at = this;
-        foreach (var index in path)
+        // A window that isn't in front has a control too, which gets the keyboard back with the window.
+        var focused = Window.GetWindow(this) is { IsActive: false } window ? FocusManager.GetFocusedElement(window) : Keyboard.FocusedElement;
+        if (focused is not Control control || !IsAncestorOf(control)) return null;
+        var path = new List<int>();
+        for (DependencyObject at = control; at != this;)
         {
-            if (index < 0 || index >= VisualTreeHelper.GetChildrenCount(at)) return;
-            at = VisualTreeHelper.GetChild(at, index);
+            if (VisualTreeHelper.GetParent(at) is not { } parent) return null;
+            path.Insert(0, Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(parent)).First(i => VisualTreeHelper.GetChild(parent, i) == at));
+            at = parent;
         }
-        if (at is Control { Focusable: true, IsEnabled: true } control) control.Focus();
+        return new Place(path, control.GetType(), AutomationProperties.GetName(control));
+    }
+
+    /// <summary>
+    /// Focuses the control that had the keyboard. It may stand elsewhere now, like a row that moved up.
+    /// When it is gone or switched off, the first one that can be used takes its place.
+    /// </summary>
+    void Focus(Place place)
+    {
+        DependencyObject? at = this;
+        foreach (var index in place.Path) at = at != null && index < VisualTreeHelper.GetChildrenCount(at) ? VisualTreeHelper.GetChild(at, index) : null;
+        var control = at as Control;
+        if (control == null || !place.IsAt(control)) control = Find<Control>(this).FirstOrDefault(place.IsAt) ?? control;
+        if (control != null && CanFocus(control)) GiveFocus(control);
+        else FocusFirst();
+    }
+
+    /// <summary>Puts the keyboard on the first control that can be used. Not on a text field, because a view waits with its changes while there is a cursor in it.</summary>
+    public void FocusFirst()
+    {
+        var first = Find<Control>(this).FirstOrDefault(c => c is not TextBoxBase && c.IsTabStop && CanFocus(c));
+        if (first is RadioButton { GroupName: { Length: > 0 } group }) first = Find<RadioButton>(this).FirstOrDefault(r => r.GroupName == group && r.IsChecked == true) ?? first;
+        if (first != null) GiveFocus(first);
+    }
+
+    static bool CanFocus(Control control) => control is { Focusable: true, IsEnabled: true, IsVisible: true };
+
+    void GiveFocus(Control control)
+    {
+        // Focus() would bring a window forward that isn't in front.
+        if (Window.GetWindow(this) is { IsActive: false } window) FocusManager.SetFocusedElement(window, control);
+        else control.Focus();
     }
 
     protected static IEnumerable<T> Find<T>(DependencyObject root) where T : DependencyObject
@@ -145,6 +185,21 @@ abstract class Page(MainWindow window) : LiveView
     /// <summary>Opens a part of the page, such as a tab, named after the colon in the page's key.</summary>
     public virtual void ShowPart(string part) { }
 
+    /// <summary>Scrolls for a key that no control wanted. In the content that happens by itself, but not from the page's header.</summary>
+    public bool Scroll(Key key)
+    {
+        if (Find<ScrollViewer>(this).FirstOrDefault(s => s.TemplatedParent == null && s.ScrollableHeight > 0) is not { } viewer) return false;
+        switch (key)
+        {
+            case Key.PageUp: viewer.PageUp(); break;
+            case Key.PageDown: viewer.PageDown(); break;
+            case Key.Home: viewer.ScrollToHome(); break;
+            case Key.End: viewer.ScrollToEnd(); break;
+            default: return false;
+        }
+        return true;
+    }
+
     /// <summary>Puts the cursor in the page's search field, when it has one.</summary>
     public virtual bool FocusSearch() => false;
 
@@ -154,11 +209,12 @@ abstract class Page(MainWindow window) : LiveView
     /// </summary>
     /// <param name="fill">The content takes the whole height and scrolls by itself, for lists.</param>
     protected static UIElement Frame(string title, string? subtitle, IEnumerable<UIElement>? actions, UIElement content, UIElement? tabs = null, bool fill = false)
-        => Frame(Ui.Titles(title, null, "Page"), subtitle == null ? null : Ui.Text(subtitle, "Body", "T2"), actions, content, tabs, fill);
+        => Frame(Ui.Titles(title, null, "Page"), subtitle == null ? null : Ui.Text(subtitle, "Body", "T2", wrap: true), actions, content, tabs, fill);
 
     protected static UIElement Frame(FrameworkElement title, UIElement? subtitle, IEnumerable<UIElement>? actions, UIElement content, UIElement? tabs = null, bool fill = false, UIElement? lead = null)
     {
         FrameworkElement heads = Ui.Stack(0, title, subtitle);
+        if (lead == null) heads.MinHeight = 52;
         if (lead != null)
         {
             heads.VerticalAlignment = VerticalAlignment.Center;

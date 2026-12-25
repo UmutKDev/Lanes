@@ -37,7 +37,7 @@ sealed class AccountPage(MainWindow window, string id) : Page(window)
             Ui.MoreButton(() => Shell.AccountMenu(account, fromList: false)),
         ];
         var tabs = Ui.Tabs([(Part.General, L.S("Genel", "General")), (Part.Folders, L.S("Klasörler", "Folders")), (Part.Identity, L.S("Kimlik", "Identity")), (Part.Data, L.S("Veriler", "Data"))],
-            part, chosen => { part = chosen; Rebuild(); });
+            part, chosen => { part = chosen; Rebuild(fromTop: true); });
         UIElement content = part switch
         {
             Part.Folders => Folders(account),
@@ -93,11 +93,11 @@ sealed class AccountPage(MainWindow window, string id) : Page(window)
         void Add(FrameworkElement? part) { if (part != null) parts.Children.Add(parts.Children.Count > 0 ? part.Margin(0, 24) : part); }
         if (Controller.Settings.TracksFrontTime) Add(TimeCard(account));
 
-        var rows = Controller.Sessions(200).Where(r => r.Profile.Id == id).Take(3).ToList();
+        var rows = Controller.Sessions(3, id);
         if (rows.Count > 0)
             Add(Ui.Group(L.S("Son oturumlar", "Recent sessions"), Ui.Rows(rows.Select(row => Ui.Row(
                 Ui.Titles(SessionsPage.TitleOf(row), $"{SessionsPage.ProjectOf(row)}, {Format.Ago(row.Session.ModifiedAt)}", wrap: false),
-                Ui.IconButton("play", L.S("Terminalde sürdür", "Resume in a terminal"), () => Controller.ResumeSession(row)), minHeight: 52))),
+                SessionsPage.ResumeButton(Controller, row).AtEdge(), minHeight: 52))),
                 action: Ui.Link(L.S("Tümü", "All"), () => Shell.ShowPage("sessions:" + id))));
 
         var scenes = Controller.Library.Scenes.Where(s => s.ProfileIds.Contains(id)).Select(s => s.Name).ToList();
@@ -155,7 +155,7 @@ sealed class AccountPage(MainWindow window, string id) : Page(window)
     {
         var start = account.DefaultProjectFolder;
         var code = Ui.Rows(
-            Ui.Row(PathTitles(L.S("Başlangıç klasörü", "Start folder"), start ?? L.S("Ev klasörün", "Your home folder"), start != null),
+            Ui.Row(PathTitles(L.S("Başlangıç klasörü", "Start folder"), start ?? L.S("Kullanıcı klasörün", "Your home folder"), start != null),
                 Ui.Line(8, Ui.Button(L.S("Değiştir…", "Change…"), () => { if (PickFolder(start) is { } path) Edit(p => p.DefaultProjectFolder = path); }, small: true),
                     start != null ? Ui.Button(L.T("Clear"), () => Edit(p => p.DefaultProjectFolder = null), small: true) : null),
                 new Glyph("folder", 20, "T2")),
@@ -167,8 +167,8 @@ sealed class AccountPage(MainWindow window, string id) : Page(window)
         UIElement allowed = account.AllowedFolders.Count == 0
             ? Ui.Card(Ui.Text(L.S("Liste boş, bu yüzden Claude Code her klasörde açılabilir.", "The list is empty, so Claude Code may open in any folder."), "Body", "T2", wrap: true))
             : Ui.Rows(account.AllowedFolders.Select(path => Ui.Row(PathTitles(WindowsPath.FileName(path), path, true),
-                Ui.Line(2, Ui.IconButton("folderOpen", L.S("Klasörü göster", "Show the folder"), () => AppController.OpenInExplorer(path)),
-                    Ui.IconButton("dismiss", L.S("Listeden çıkar", "Remove from the list"), () => Edit(p => p.AllowedFolders.Remove(path)))),
+                Ui.Line(2, Ui.IconButton("folderOpen", L.S("Klasörü göster", "Show the folder"), () => Controller.ShowFolder(path)),
+                    Ui.IconButton("dismiss", L.S("Listeden çıkar", "Remove from the list"), () => Edit(p => p.AllowedFolders.Remove(path)))).AtEdge(),
                 new Glyph("folder", 20, "T2"))));
         return Ui.Stack(24, Ui.Group("Claude Code", code),
             Ui.Group(L.S("İzinli klasörler", "Allowed folders"), allowed, L.S("Claude Code bu hesapla yalnız bu klasörlerde ve alt klasörlerinde açılır.", "With this account Claude Code opens only in these folders and the folders inside them."), add));
@@ -192,19 +192,19 @@ sealed class AccountPage(MainWindow window, string id) : Page(window)
             text => Edit(p => p.ExpectedEmailDomains = text.Split(',', ';', ' ').Select(d => d.Trim()).Where(d => d.Length > 0).Distinct().ToList()), field, L.S("Beklenen alan adı", "Expected domain"));
         var yours = Ui.Rows(
             Ui.Row(L.S("E-posta", "Email"), L.S("Hesapları ayırt etmen için. Lanes bu adrese bir şey göndermez.", "To tell accounts apart. Lanes never writes to it."), email),
-            Ui.Row(L.S("Beklenen alan adı", "Expected domain"), L.S("Claude Code başka bir adresle girilmişse Lanes uyarır.", "Lanes warns you when Claude Code is signed in with another address."), domains));
+            Ui.Row(L.S("Beklenen alan adı", "Expected domain"), L.S("Claude Code'a başka bir adresle giriş yapılmışsa Lanes uyarır.", "Lanes warns you when Claude Code is signed in with another address."), domains));
 
         var code = ClaudeCodeAccount.Read(Controller.Paths.ClaudeCodeAccountFile(account));
         var desktop = DesktopAccount.ReadAccountUuid(Controller.Paths.DesktopConfigFile(account)) != null;
         var expected = code == null || account.ExpectsEmail(code.Email);
         var signedIn = Ui.Rows(
-            Ui.Row(L.S("Claude uygulaması", "Claude app"), desktop ? L.S("Bu hesabın penceresinde giriş yapılmış.", "Signed in, in this account's window.") : L.S("Henüz giriş yapılmamış ya da Claude hiç açılmamış.", "Not signed in yet, or Claude was never opened."),
+            Ui.Row(L.S("Claude uygulaması", "Claude app"), desktop ? L.S("Bu hesabın penceresinde giriş yapılmış.", "This account's window is signed in.") : L.S("Henüz giriş yapılmamış ya da Claude hiç açılmamış.", "Not signed in yet, or Claude was never opened."),
                 desktop ? Ui.State(L.S("Giriş var", "Signed in"), Tone.Ok) : Ui.Text(L.S("Giriş yok", "Not signed in"), "Caption"), new Glyph("desktop", 20, "T2")),
-            Ui.Row("Claude Code", code?.Email ?? L.S("Henüz giriş yapılmamış. Claude Code'u açınca senden ister.", "Not signed in yet. Claude Code asks when you open it."),
+            Ui.Row("Claude Code", code?.Email ?? L.S("Henüz giriş yapılmamış. Claude Code'u açtığında giriş yapmanı ister.", "Not signed in yet. Claude Code asks when you open it."),
                 code == null ? Ui.Text(L.S("Giriş yok", "Not signed in"), "Caption")
                 : expected ? Ui.State(L.S("Giriş var", "Signed in"), Tone.Ok) : Ui.State(L.S("Beklenen adres değil", "Not the expected address"), Tone.Warn), new Glyph("terminal", 20, "T2")));
         return Ui.Stack(24,
-            expected ? null : Ui.InfoBar(Tone.Warn, L.S("Claude Code başka bir hesapla girilmiş", "Claude Code is signed in with another account"),
+            expected ? null : Ui.InfoBar(Tone.Warn, L.S("Claude Code'a başka bir hesapla giriş yapılmış", "Claude Code is signed in with another account"),
                 L.S("Doğru hesaba geçmek için Claude Code'da /login yaz.", "To switch to the right one, type /login in Claude Code."), Ui.Button(L.S("Claude Code'u aç", "Open Claude Code"), () => Controller.OpenClaudeCode(account), small: true)),
             Ui.Group(L.S("Hesabın", "Your account"), yours),
             Ui.Group(L.S("Giriş durumu", "Sign-in"), signedIn));
@@ -216,7 +216,7 @@ sealed class AccountPage(MainWindow window, string id) : Page(window)
     {
         var paths = Controller.Paths;
         UIElement FolderRow(string title, string path, string icon) => Ui.Row(PathTitles(title, path, true),
-            Ui.Button(L.S("Klasörü göster", "Show the folder"), () => AppController.OpenInExplorer(path), small: true), new Glyph(icon, 20, "T2"));
+            Ui.Button(L.S("Klasörü göster", "Show the folder"), () => Controller.ShowFolder(path, ours: true), small: true), new Glyph(icon, 20, "T2"));
         var folders = Ui.Rows(
             FolderRow(L.S("Claude uygulaması", "Claude app"), paths.EffectiveDesktopDataDirectory(account), "desktop"),
             FolderRow("Claude Code", paths.EffectiveClaudeCodeConfigDirectory(account), "terminal"));
@@ -286,7 +286,7 @@ sealed class AddAccountDialog : Dialog
             add.IsEnabled = Result.Name.Length > 0;
             Draw();
         };
-        var fields = Ui.Stack(16, Labelled(L.T("Name"), name), Labelled(L.T("Color"), AccountFields.Colors(Result.Color, color => { Result.Color = color; Draw(); }).Margin(-3)));
+        var fields = Ui.Stack(16, Ui.Labelled(L.T("Name"), name), Ui.Labelled(L.T("Color"), AccountFields.Colors(Result.Color, color => { Result.Color = color; Draw(); }).Margin(-3)));
         var top = new DockPanel { Children = { preview.Margin(0, 0, 20).Docked(Dock.Left), fields } };
 
         var email = Ui.Input("", L.S("Hesapları ayırt etmen için", "To tell accounts apart"), name: L.T("Email"));
@@ -294,10 +294,10 @@ sealed class AddAccountDialog : Dialog
         var type = AccountFields.Type(Result.AccountClass, value => Result.AccountClass = value, double.NaN);
         type.HorizontalAlignment = HorizontalAlignment.Stretch;
         var second = new Grid { ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = new GridLength(16) }, new ColumnDefinition { Width = new GridLength(150) } } };
-        second.Children.Add(Labelled(L.T("Email"), email));
-        second.Children.Add(Labelled(L.S("Hesap türü", "Account type"), type).At(2));
+        second.Children.Add(Ui.Labelled(L.T("Email"), email));
+        second.Children.Add(Ui.Labelled(L.S("Hesap türü", "Account type"), type).At(2));
 
-        var steps = Ui.Stack(6, Ui.Text(L.S("Yeni pencerede nasıl giriş yaparsın?", "How do you sign in in the new window?"), "Row"));
+        var steps = Ui.Stack(6, Ui.Text(L.S("Yeni pencerede nasıl giriş yaparsın?", "Signing in to the new window"), "Row"));
         var number = 0;
         foreach (var step in new[]
         {
@@ -319,7 +319,6 @@ sealed class AddAccountDialog : Dialog
         Loaded += (_, _) => name.Focus();
     }
 
-    static StackPanel Labelled(string label, FrameworkElement field) => Ui.Stack(6, Ui.Text(label, "Row"), field);
 }
 
 /// <summary>Accounts the user put away. They keep their folders and sign-in.</summary>
@@ -330,8 +329,8 @@ sealed class ArchivePage(MainWindow window) : Page(window)
         var rows = Controller.Library.ArchivedProfiles.Select(account => Ui.Row(
             Ui.Titles(account.Name, account.Email ?? account.Note),
             Ui.Line(8, Ui.Button(L.S("Geri al", "Bring back"), () => Controller.SetArchived(account, false), small: true),
-                Ui.IconButton("trash", L.S($"{account.Name} hesabını sil", $"Delete {account.Name}"), () => Shell.DeleteAccount(account))),
+                Ui.IconButton("trash", L.S($"{Format.Account(account.Name, "ını")} sil", $"Delete {account.Name}"), () => Shell.DeleteAccount(account))).AtEdge(),
             new AccountBadge(account, 32), minHeight: 56));
-        return Frame(L.S("Arşiv", "Archive"), L.S("Buradaki hesapların klasörleri ve girişi durur. Geri aldığında kaldığı yerden devam eder.", "These accounts keep their folders and sign-in. Bring one back and it goes on where it was."), null, Ui.Rows(rows));
+        return Frame(L.S("Arşiv", "Archive"), L.S("Klasörleri ve girişleri durur, istediğin zaman geri alırsın.", "They keep their folders and sign-in. Bring one back at any time."), null, Ui.Rows(rows));
     }
 }

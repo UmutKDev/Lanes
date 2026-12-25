@@ -17,18 +17,46 @@ sealed partial class AppController
     /// <summary>Called when the foreground window changes.</summary>
     public void ForegroundChanged(IntPtr hwnd)
     {
+        if (locked) return;
         var profile = hwnd == IntPtr.Zero ? null : ProfileOfProcess(Native.ProcessOf(hwnd));
         SwitchFront(profile?.Id);
     }
 
     void SwitchFront(string? id)
     {
+        NoticeGap();
         var now = DateTime.Now;
         if (id == frontNow) return;
         if (frontNow != null && Settings.TracksFrontTime) FrontTime.Record(frontNow, frontSince, now);
         frontNow = id;
         frontSince = now;
         if (id != null) NoteFront(Library.Find(id));
+    }
+
+    DateTime lastLook = DateTime.Now;
+
+    /// <summary>
+    /// Lanes looks every two seconds. After a longer gap the computer was asleep or its clock was
+    /// set, and that time belongs to no account.
+    /// </summary>
+    void NoticeGap()
+    {
+        var now = DateTime.Now;
+        if (now < lastLook || now - lastLook > TimeSpan.FromMinutes(1))
+        {
+            if (frontNow != null && Settings.TracksFrontTime) FrontTime.Record(frontNow, frontSince, lastLook);
+            frontSince = now;
+        }
+        lastLook = now;
+    }
+
+    bool locked;
+
+    /// <summary>While the screen is locked no account is in front. Afterwards the window that is there counts again.</summary>
+    public void ScreenLocked(bool on)
+    {
+        locked = on;
+        if (on) SwitchFront(null); else ForegroundChanged(Native.GetForegroundWindow());
     }
 
     void NoteFront(Profile? profile)
@@ -41,7 +69,7 @@ sealed partial class AppController
 
     /// <summary>Seconds in front today that are not in the log yet.</summary>
     public Dictionary<string, double> UnsavedFrontToday() =>
-        frontNow == null ? new() : new() { [frontNow] = (DateTime.Now - frontSince).TotalSeconds };
+        frontNow == null || !Settings.TracksFrontTime ? new() : new() { [frontNow] = (DateTime.Now - frontSince).TotalSeconds };
 
     /// <summary>
     /// The account "the account in front" means for a link: the Lanes account
@@ -66,7 +94,7 @@ sealed partial class AppController
             if (ProtocolRegistry.TakeClaudeLinks(LanesExecutable) is { } claudeCommand)
             {
                 Settings.ClaudeLinkCommand = claudeCommand;
-                Settings.Save(Paths);
+                StoreSettings();
             }
         }
         catch (Exception e) { Trace.WriteLine("claude:// registration: " + e.Message); }
@@ -81,7 +109,7 @@ sealed partial class AppController
         LinkReason reason;
         if (link == null)
         {
-            LogLink(null, null, L.S("Tanınmayan adres, iletilmedi.", "Not a Claude address; not passed on."), source);
+            LogLink(null, null, L.S("Adres tanınmadı.", "The address isn't known."), source);
             return;
         }
         if (link.FinishesAFlow)
@@ -96,27 +124,30 @@ sealed partial class AppController
         }
         else
         {
-            target = LinkFrontAccountId() is { } id ? Library.Find(id) : Library.DefaultProfile;
-            reason = new LinkReason(LinkReasonKind.Frontmost);
+            (target, reason) = Settings.LinkRules.General(LinkFrontAccountId(), Library);
         }
         target ??= Library.DefaultProfile;
         if (target == null) return;
-        if (!link.FinishesAFlow && LimitWatch.StandIn(target, Library, DateTimeOffset.Now) is { } standIn) target = standIn;
-        if (Installation is not ClaudeInstallation.Standard)
+        var why = reason.Describe();
+        if (!link.FinishesAFlow && LimitWatch.StandIn(target, Library, DateTimeOffset.Now) is { } standIn)
         {
-            Notify?.Invoke("Lanes", L.T("ClaudeMissingBody"), null);
-            LogLink(link, null, L.S("Claude bulunamadı, iletilmedi.", "Claude not found; not passed on."), source);
+            why += L.S($". {target.Name} dinleniyor.", $". {target.Name} is resting.");
+            target = standIn;
+        }
+        if (!HasClaude(L.S("Bağlantı açılamadı.", "The link wasn't opened.")))
+        {
+            LogLink(link, null, L.S("Claude bulunamadı.", "Claude wasn't found."), source);
             return;
         }
-        Open(target, url);
-        LogLink(link, target, reason.Describe(), source);
+        if (Open(target, url)) LogLink(link, target, why, source);
+        else LogLink(link, null, L.S("Claude başlatılamadı.", "Claude couldn't be started."), source);
     }
 
     void LogLink(ClaudeLink? link, Profile? target, string outcome, string? source)
     {
         LinkLog.Add(new LinkLogEntry(Guid.NewGuid().ToString(), LinkLog.KindName(link), DateTimeOffset.Now,
             target != null ? L.S($"{target.Name} hesabına iletildi.", $"Passed to {target.Name}.") : outcome, target?.Id, target != null ? outcome : null, source), DateTimeOffset.Now);
-        try { LinkLog.Save(DataFile("link-log.json")); } catch (IOException) { }
+        try { LinkLog.Save(DataFile("link-log.json")); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Trace.WriteLine("Link log: " + e.Message); }
         Changed?.Invoke();
     }
 

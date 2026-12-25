@@ -66,7 +66,7 @@ sealed class IntegrationsPage(MainWindow window) : Page(window)
             Address("lanes://show?page=timesheet", L.S("Sayfayı gösterir", "Shows the page")));
     }
 
-    static UIElement Address(string address, string what) => Ui.Row(Ui.Text(address, "Mono", "T1").Tip(address), Ui.Line(12, Ui.Text(what, "Caption"), Ui.CopyButton(address)));
+    static UIElement Address(string address, string what) => Ui.Row(Ui.Text(address, "Mono", "T1").Tip(address), Ui.Line(12, Ui.Text(what, "Caption"), Ui.CopyButton(address).AtEdge()));
 
     /// <summary>A name as part of an address: letters stay readable, what an address can't hold is escaped.</summary>
     static string InAddress(string name) => string.Concat(name.EnumerateRunes().Select(r => System.Text.Rune.IsLetterOrDigit(r) ? r.ToString() : Uri.EscapeDataString(r.ToString())));

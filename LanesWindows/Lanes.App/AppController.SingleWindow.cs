@@ -10,16 +10,19 @@ sealed partial class AppController
     /// <summary>Opens a page of the main window, also while Lanes works in a single window.</summary>
     public void OpenPage(string page) => ShowPage?.Invoke(page);
 
+    /// <summary>The keys that open the search: the ones that work in every program, or else Lanes' own.</summary>
+    public string PaletteKeys => Settings.Shortcuts.For(ShortcutTarget.Palette)?.ToString() ?? "Ctrl+K";
+
     bool SingleWindowHidden(Profile profile) => Settings.SingleWindow && SingleWindowOwns?.Invoke(profile) == true;
 }
 
 sealed partial class AppController
 {
-    /// <summary>What a shortcut does, in words: "Komut paleti", an account's name, "Sahne: Sabah".</summary>
+    /// <summary>What a shortcut does, in words: "Ara ya da aç", an account's name, "Sahne: Sabah".</summary>
     public string ShortcutName(string target) => target switch
     {
         ShortcutTarget.Panel => L.S("Lanes'i göster", "Show Lanes"),
-        ShortcutTarget.Palette => L.S("Komut paleti", "Command palette"),
+        ShortcutTarget.Palette => L.S("Ara ya da aç", "Search or open"),
         ShortcutTarget.NextAccount => L.S("Sonraki açık hesap", "Next open account"),
         ShortcutTarget.PreviousAccount => L.S("Önceki açık hesap", "Previous open account"),
         _ when target.StartsWith("profile:", StringComparison.Ordinal) => Library.Find(target[8..])?.Name ?? L.S("Silinmiş hesap", "Deleted account"),
@@ -38,9 +41,11 @@ sealed partial class AppController
 
     public void SetHotkeyConflicts(List<string> failed)
     {
+        // Said once, not each time the same keys are tried again.
+        var fresh = failed.Except(HotkeyConflicts).Any();
         HotkeyConflicts = failed;
-        if (failed.Count > 0)
-            Notify?.Invoke("Lanes", L.S("Bazı kısayolları başka bir program kullanıyor. Ayarlar sayfasından değiştirebilirsin.",
-                "Another program uses some of your shortcuts. You can change them in Settings."), null);
+        if (fresh)
+            Notify?.Invoke(L.S("Bazı kısayollar çalışmıyor", "Some shortcuts don't work"), L.S("Onları başka bir program kullanıyor. Ayarlar sayfasından değiştirebilirsin.",
+                "Another program uses them. You can change them in Settings."), () => ShowPage?.Invoke("settings:shortcuts"));
     }
 }

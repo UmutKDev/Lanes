@@ -4,25 +4,57 @@ namespace Lanes.App;
 
 sealed partial class AppController
 {
-    public sealed record SessionRow(Profile Profile, ClaudeCodeSessionList.Session Session, string? Title, string? ProjectPath);
+    /// <param name="Sharing">Every account that uses the same Claude Code folder, <paramref name="Profile"/> among them. Nearly always it is the only one.</param>
+    public sealed record SessionRow(Profile Profile, ClaudeCodeSessionList.Session Session, string? Title, string? ProjectPath, IReadOnlyList<Profile> Sharing)
+    {
+        public bool IsOf(string accountId) => Sharing.Any(p => p.Id == accountId);
+    }
 
-    /// <summary>Claude Code sessions of every active account, newest first, with Code tab titles where the app has one.</summary>
-    public List<SessionRow> Sessions(int limit = 300)
+    readonly object sessionsLock = new();
+    List<SessionRow>? sessionsRead;
+    DateTime sessionsFrom;
+
+    /// <summary>
+    /// Claude Code sessions of every active account, newest first, with Code tab titles where the
+    /// app has one. They are read from the disk at most every ten seconds.
+    /// </summary>
+    /// <param name="of">Only the sessions of this account.</param>
+    public List<SessionRow> Sessions(int limit = 300, string? of = null)
+    {
+        lock (sessionsLock)
+        {
+            if (sessionsRead == null || DateTime.Now - sessionsFrom > TimeSpan.FromSeconds(10) || DateTime.Now < sessionsFrom)
+            {
+                sessionsRead = ReadSessions();
+                sessionsFrom = DateTime.Now;
+            }
+            return sessionsRead.Where(r => of == null || r.IsOf(of)).Take(limit).ToList();
+        }
+    }
+
+    /// <summary>The next look at the sessions reads them again.</summary>
+    public void ForgetSessions() { lock (sessionsLock) sessionsRead = null; }
+
+    List<SessionRow> ReadSessions()
     {
         var rows = new List<SessionRow>();
-        var pathCache = new Dictionary<string, string?>();
-        foreach (var profile in Library.ActiveProfiles)
+        foreach (var (projects, sharing) in ProjectFolders())
         {
-            var titles = DesktopSessionHandoff.Titles(Paths.EffectiveDesktopDataDirectory(profile));
-            foreach (var s in ClaudeCodeSessionList.Read(Paths.ProjectsDirectory(profile)).Sessions.Take(limit))
+            var titles = sharing.Select(p => (Account: p, Titles: DesktopSessionHandoff.Titles(Paths.EffectiveDesktopDataDirectory(p)))).ToList();
+            foreach (var session in ClaudeCodeSessionList.Read(projects).Sessions)
             {
-                if (!pathCache.TryGetValue(s.ProjectFolderName, out var path))
-                    pathCache[s.ProjectFolderName] = path = ClaudeCodeSessionList.ProjectPath(s.ProjectFolderName, FolderExists);
-                rows.Add(new(profile, s, titles.GetValueOrDefault(s.Id.ToLowerInvariant()), path));
+                var id = session.Id.ToLowerInvariant();
+                // In a shared folder the session belongs to the account whose app knows it.
+                var known = titles.FirstOrDefault(t => t.Titles.ContainsKey(id));
+                rows.Add(new(known.Account ?? sharing[0], session, known.Titles?.GetValueOrDefault(id), ProjectPath(session.ProjectFolderName), sharing));
             }
         }
-        return rows.OrderByDescending(r => r.Session.ModifiedAt).Take(limit).ToList();
+        return rows.OrderByDescending(r => r.Session.ModifiedAt).ToList();
     }
+
+    /// <summary>The active accounts by the Claude Code folder they use, so that a shared one is read once. The main account comes first.</summary>
+    List<(string Projects, List<Profile> Sharing)> ProjectFolders() => Library.ActiveProfiles
+        .GroupBy(Paths.ProjectsDirectory, StringComparer.OrdinalIgnoreCase).Select(g => (g.Key, g.OrderByDescending(p => p.IsDefault).ToList())).ToList();
 
     public void ResumeSession(SessionRow row) =>
         OpenClaudeCode(row.Profile, row.ProjectPath, ["--resume", row.Session.Id], allowStandIn: false);
@@ -35,10 +67,10 @@ sealed partial class AppController
     public string? MoveSession(SessionRow row, Profile target, bool continueInTerminal)
     {
         var handoff = SessionHandoff.Create(row.Session.Id, row.Session.ProjectFolderName, Paths.ProjectsDirectory(row.Profile), Paths.ProjectsDirectory(target));
-        if (handoff == null) return L.S("Bu oturum taşınamaz.", "This session can't be moved.");
+        if (handoff == null) return L.S("Bu oturum kopyalanamaz. Dosyası silinmiş olabilir.", "This session can't be copied. Its file may be gone.");
         var created = new List<string>();
         var existed = File.Exists(handoff.DestinationFile);
-        if (!handoff.Copy(replaceEarlierPart: true) && !existed) return L.S("Oturum dosyası kopyalanamadı.", "Couldn't copy the session file.");
+        if (!handoff.Copy(replaceEarlierPart: true) && !existed) return L.S("Dosyası yazılamadı. Diskte boş yer olduğundan emin ol, sonra yeniden dene.", "Its file couldn't be written. Make sure the disk has room, then try again.");
         if (!existed) created.Add(handoff.DestinationFile);
         if (!existed && Directory.Exists(handoff.DestinationFolder)) created.Add(handoff.DestinationFolder);
 
@@ -55,10 +87,11 @@ sealed partial class AppController
                 created.Add(DesktopSessionHandoff.Write(DesktopSessionHandoff.Transplant(record.Object, id, DateTimeOffset.Now), id, folder));
                 addedToCodeTab = true;
             }
-            catch (IOException) { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         Moves.Add(new SessionMove(Guid.NewGuid().ToString(), DateTimeOffset.Now, row.Profile.Id, target.Id, row.Session.ProjectFolderName, row.Title, addedToCodeTab, created));
-        try { Json.WriteAtomic(DataFile("session-moves.json"), Moves); } catch (IOException) { }
+        try { Json.WriteAtomic(DataFile("session-moves.json"), Moves); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        ForgetSessions();
         if (continueInTerminal) OpenClaudeCode(target, row.ProjectPath, SessionHandoff.ResumeArguments(row.Session.Id), allowStandIn: false);
         if (addedToCodeTab && IsRunning(target))
             Notify?.Invoke(target.Name, L.S("Oturum Code sekmesine eklendi. Görmek için bu hesabın Claude'unu yeniden başlat.",
@@ -82,7 +115,8 @@ sealed partial class AppController
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         Moves.Moves.RemoveAll(m => m.Id == move.Id);
-        try { Json.WriteAtomic(DataFile("session-moves.json"), Moves); } catch (IOException) { }
+        ForgetSessions();
+        try { Json.WriteAtomic(DataFile("session-moves.json"), Moves); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         Changed?.Invoke();
     }
 }

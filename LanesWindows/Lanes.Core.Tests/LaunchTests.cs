@@ -114,7 +114,7 @@ public class LaunchTests
         work.Name = "Ali'nin işi";
         var script = ClaudeCodeCommand.PowerShellScript(work, Paths, @"D:\Proje 1", ["--resume", "x'y"]);
         Assert.StartsWith("$env:CLAUDE_CONFIG_DIR = 'C:\\Users\\u\\AppData\\Local\\Lanes\\Profiles\\", script);
-        Assert.Contains("'Claude Code · Ali''nin işi'", script);
+        Assert.Contains("'Claude Code, Ali''nin işi'", script);
         Assert.Contains("Set-Location -LiteralPath 'D:\\Proje 1'; claude '--resume' 'x''y'", script);
 
         var plain = ClaudeCodeCommand.PowerShellScript(main, Paths, null);

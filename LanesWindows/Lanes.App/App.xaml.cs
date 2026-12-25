@@ -9,14 +9,16 @@ namespace Lanes.App;
 public partial class App : Application
 {
     const string MutexName = "UmutKDev.Lanes.Instance";
-    const string PipeName = "UmutKDev.Lanes.Pipe";
+    /// <summary>Pipes are shared by everyone who is signed in to this computer, so the name carries the session.</summary>
+    static readonly string PipeName = "UmutKDev.Lanes.Pipe." + Process.GetCurrentProcess().SessionId;
+    const string QuitMessage = "quit";
 
     Mutex? mutex;
     AppController? controller;
     TrayIcon? tray;
     MainWindow? window;
     Hotkeys? hotkeys;
-    ForegroundWatcher? foreground;
+    WindowWatcher? foreground;
     CommandPalette? palette;
     SingleWindow? single;
 
@@ -34,6 +36,7 @@ public partial class App : Application
         // The uninstaller: give claude:// back to Claude and remove what Lanes registered.
         if (e.Args.Contains("--uninstall-cleanup"))
         {
+            QuitRunning();
             Uninstall.Cleanup(ProfilePaths.Standard());
             Shutdown(0);
             return;
@@ -56,6 +59,9 @@ public partial class App : Application
         }
 
         if (args.Link != null) args = args with { Source = ParentProcessName() };
+        // The installer of an update stopped halfway and started the old Lanes again.
+        var updateFailed = e.Args.Contains(Updater.FailedSwitch);
+        if (updateFailed) args = args with { Page = "settings:updates" };
 
         mutex = new Mutex(true, MutexName, out var first);
         if (!first)
@@ -70,9 +76,10 @@ public partial class App : Application
         {
             // Light or dark, transparency and contrast themes all arrive here, some of them twice.
             if (ev.Category is Microsoft.Win32.UserPreferenceCategory.General or Microsoft.Win32.UserPreferenceCategory.Accessibility or Microsoft.Win32.UserPreferenceCategory.Color)
-                Dispatcher.BeginInvoke(() => { if (controller != null) Theme.Apply(controller.Settings.Theme); });
+                Dispatcher.BeginInvoke(() => { if (controller != null) Theme.SystemChanged(controller.Settings.Theme); });
         };
-        controller.Notify += (title, body, _) => tray?.ShowNotification(title, body);
+        Microsoft.Win32.SystemEvents.SessionSwitch += (_, ev) => Dispatcher.BeginInvoke(() => SessionSwitched(ev.Reason));
+        controller.Notify += (title, body, clicked) => tray?.ShowNotification(title, body, clicked);
         controller.ShowPage += ShowWindow;
         controller.ShowPalette += ShowPalette;
         controller.Changed += ApplyShortcutsIfChanged;
@@ -82,14 +89,49 @@ public partial class App : Application
         tray = new TrayIcon(controller, () => ShowWindow(null), Quit);
         hotkeys = new Hotkeys(controller.Fire);
         ApplyShortcutsIfChanged();
-        foreground = new ForegroundWatcher(controller.ForegroundChanged);
+        ShortcutBox.RecordingChanged += PauseShortcuts;
+        foreground = new WindowWatcher(Native.EVENT_SYSTEM_FOREGROUND, Native.EVENT_SYSTEM_FOREGROUND, (_, hwnd) => controller.ForegroundChanged(hwnd));
         _ = ListenAsync();
-        if (controller.Settings.SingleWindow) ShowSingleWindow();
+        if (controller.Settings.SingleWindow && !args.StartHidden) ShowSingleWindow();
 
         if (args.OpenProfileId != null || args.Link != null || args.LanesAddress != null) Handle(args);
-        else if (!controller.Settings.FinishedTour) ShowTour();
+        else if (!controller.Settings.FinishedTour && !updateFailed) ShowTour();
         else if (!args.StartHidden && !controller.Settings.SingleWindow) ShowWindow(args.Page);
-        _ = Updater.CheckInBackground(controller, tray);
+        if (updateFailed) _ = Updater.ReportFailure(controller);
+        _ = Updater.CheckInBackground(controller, (title, body) => tray.ShowNotification(title, body, () => ShowWindow("settings:updates")));
+        DispatcherUnhandledException += Survive;
+    }
+
+    void SessionSwitched(Microsoft.Win32.SessionSwitchReason reason)
+    {
+        switch (reason)
+        {
+            case Microsoft.Win32.SessionSwitchReason.SessionLock or Microsoft.Win32.SessionSwitchReason.ConsoleDisconnect or Microsoft.Win32.SessionSwitchReason.RemoteDisconnect:
+                controller?.ScreenLocked(true);
+                break;
+            case Microsoft.Win32.SessionSwitchReason.SessionUnlock or Microsoft.Win32.SessionSwitchReason.ConsoleConnect or Microsoft.Win32.SessionSwitchReason.RemoteConnect:
+                controller?.ScreenLocked(false);
+                break;
+        }
+    }
+
+    readonly Queue<DateTime> faults = new();
+
+    /// <summary>
+    /// An error nobody expected must not take the notification area icon, the shortcuts and the
+    /// link routing with it. One that comes back again and again still ends Lanes.
+    /// </summary>
+    void Survive(object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
+    {
+        Trace.WriteLine(e.Exception);
+        var now = DateTime.Now;
+        while (faults.TryPeek(out var old) && now - old > TimeSpan.FromSeconds(10)) faults.Dequeue();
+        faults.Enqueue(now);
+        if (faults.Count > 20) return;
+        e.Handled = true;
+        if (faults.Count == 1)
+            tray?.ShowNotification(L.S("Beklenmedik bir sorun oldu", "Something unexpected went wrong"),
+                L.S($"Lanes çalışmaya devam ediyor. Ayrıntı: {e.Exception.Message}", $"Lanes keeps running. Details: {e.Exception.Message}"));
     }
 
     static int RunHook(string id, ClaudeCodeHooks.Kind kind)
@@ -141,6 +183,19 @@ public partial class App : Application
         controller.SetHotkeyConflicts(failed);
     }
 
+    /// <summary>Asks Windows again for the shortcuts another program held.</summary>
+    public void RetryShortcuts()
+    {
+        shortcutsApplied = "";
+        ApplyShortcutsIfChanged();
+    }
+
+    /// <summary>While a new shortcut is recorded Windows must not act on the old ones, so that every key reaches the field.</summary>
+    void PauseShortcuts(bool pause)
+    {
+        if (pause) hotkeys?.Apply(new ShortcutBindings()); else RetryShortcuts();
+    }
+
     void Handle(LanesArguments args)
     {
         if (args.Link != null) controller!.ReceiveLink(args.Link, args.Source);
@@ -175,6 +230,7 @@ public partial class App : Application
             single.Closed += (_, _) => single = null;
         }
         single.Show();
+        if (single.WindowState == WindowState.Minimized) single.WindowState = WindowState.Normal;
         single.Activate();
     }
 
@@ -187,10 +243,12 @@ public partial class App : Application
         palette.Activate();
     }
 
-    void ShowTour()
+    /// <param name="over">The window it was opened from. Without one, Lanes' window follows when the tour ends.</param>
+    public void ShowTour(Window? over = null)
     {
-        var tour = new TourWindow(controller!);
-        tour.Closed += (_, _) => ShowWindow(null);
+        if (Windows.OfType<TourWindow>().FirstOrDefault() is { } open) { open.Activate(); return; }
+        var tour = new TourWindow(controller!) { Owner = over };
+        if (over == null) tour.Closed += (_, _) => ShowWindow(null);
         tour.Show();
     }
 
@@ -208,13 +266,34 @@ public partial class App : Application
         Shutdown();
     }
 
+    /// <summary>
+    /// Before an uninstall: a Lanes that kept running would take claude:// links back at once, and
+    /// its file couldn't be deleted.
+    /// </summary>
+    static void QuitRunning()
+    {
+        static bool IsLanes(Process p)
+        {
+            try { return p.Id != Environment.ProcessId && string.Equals(p.MainModule?.FileName, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase); }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { return false; }
+        }
+        var running = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(Environment.ProcessPath!)).Where(IsLanes).ToList();
+        if (running.Count == 0) return;
+        SendToRunning(QuitMessage);
+        foreach (var p in running)
+        {
+            try { if (!p.WaitForExit(TimeSpan.FromSeconds(10))) p.Kill(); }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+        }
+    }
+
     static void SendToRunning(string message)
     {
         try
         {
             // Lets the running Lanes bring a Claude window forward for us.
             Native.AllowSetForegroundWindow(Native.ASFW_ANY);
-            using var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.Out);
+            using var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.Out, PipeOptions.CurrentUserOnly);
             pipe.Connect(2000);
             using var writer = new StreamWriter(pipe);
             writer.WriteLine(message);
@@ -232,9 +311,15 @@ public partial class App : Application
                 await pipe.WaitForConnectionAsync();
                 using var reader = new StreamReader(pipe);
                 var line = await reader.ReadLineAsync();
-                if (line != null) await Dispatcher.InvokeAsync(() => Handle(LanesArguments.FromMessage(line)));
+                if (line == QuitMessage) { Quit(); return; }
+                // Not waited for: what the message opens may be a dialog, and the next message comes meanwhile.
+                if (line != null) _ = Dispatcher.BeginInvoke(() => Handle(LanesArguments.FromMessage(line)));
             }
-            catch (IOException) { await Task.Delay(500); }
+            catch (Exception e)
+            {
+                Trace.WriteLine("Message: " + e.Message);
+                await Task.Delay(500);
+            }
         }
     }
 

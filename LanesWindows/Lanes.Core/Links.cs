@@ -126,11 +126,12 @@ public sealed class LinkRule
     }
 
     /// <summary>Program names from what the user typed: "Slack; C:\Apps\Outlook.exe" gives slack.exe and outlook.exe.</summary>
-    public static List<string> ReadPrograms(string text) =>
+    /// <param name="known">The program behind a name typed without .exe, if it isn't the name itself.</param>
+    public static List<string> ReadPrograms(string text, Func<string, string?>? known = null) =>
         Regex.Split(text, @"[,;\r\n]|(?<=\.exe)\s", RegexOptions.IgnoreCase)
             .Select(part => WindowsPath.FileName(part.Trim(' ', '"')).ToLowerInvariant())
             .Where(name => name.Length > 0)
-            .Select(name => name.EndsWith(".exe", StringComparison.Ordinal) ? name : name + ".exe")
+            .Select(name => name.EndsWith(".exe", StringComparison.Ordinal) ? name : known?.Invoke(name) ?? name + ".exe")
             .Distinct().ToList();
 }
 
@@ -140,11 +141,11 @@ public sealed record LinkReason(LinkReasonKind Kind, string? RuleName = null, Li
 {
     public string Describe() => Kind switch
     {
-        LinkReasonKind.Rule => CoreText.L($"\"{RuleName}\" kuralı", $"Rule \"{RuleName}\""),
+        LinkReasonKind.Rule => CoreText.L($"Kural: {RuleName}", $"Rule: {RuleName}"),
         LinkReasonKind.Kind => CoreText.L("Bağlantı türüne göre seçilen hesap", "Account chosen for this kind of link"),
-        LinkReasonKind.Fallback => CoreText.L("Diğer bağlantılar için seçilen hesap", "Account chosen for other links"),
-        LinkReasonKind.Frontmost => CoreText.L("Son öndeki hesap", "Account last in front"),
-        LinkReasonKind.FlowStarter => CoreText.L("Girişi başlatan hesap", "Account that started the sign-in"),
+        LinkReasonKind.Fallback => CoreText.L("Genel kural", "General rule"),
+        LinkReasonKind.Frontmost => CoreText.L("Öndeki hesap", "Account in front"),
+        LinkReasonKind.FlowStarter => CoreText.L("Girişi başlatan hesap", "Account that started it"),
         _ => CoreText.L("Ana hesap", "Main account"),
     };
 }
@@ -174,8 +175,13 @@ public sealed class LinkRules
         LinkReason? reason = ByKind.ContainsKey(kind) ? new(LinkReasonKind.Kind, LinkKind: kind) : FallbackProfileId == null ? null : new(LinkReasonKind.Fallback);
         var target = TargetFor(kind);
         if (!target.IsFrontmost && Usable(library.Find(target.ProfileId!)) is { } chosen) return (chosen, reason ?? new(LinkReasonKind.Fallback));
-        return FrontOrDefault(frontmost, library, target.IsFrontmost ? reason : null);
+        // An account that is in the archive can't take the link: the general rule steps in.
+        return target.IsFrontmost ? FrontOrDefault(frontmost, library, reason) : General(frontmost, library);
     }
+
+    /// <summary>The general rule, for links that nothing else decides.</summary>
+    public (Profile? Profile, LinkReason Reason) General(string? frontmost, ProfileLibrary library) =>
+        FallbackProfileId != null && Usable(library.Find(FallbackProfileId)) is { } general ? (general, new(LinkReasonKind.Fallback)) : FrontOrDefault(frontmost, library, null);
 
     static Profile? Usable(Profile? p) => p is { IsArchived: false } ? p : null;
 
@@ -239,13 +245,9 @@ public sealed class LinkLog
 
     public static LinkLog Load(string path, DateTimeOffset now)
     {
-        try
-        {
-            var log = JsonSerializer.Deserialize<LinkLog>(File.ReadAllText(path), Json.Options) ?? new LinkLog();
-            log.Prune(now);
-            return log;
-        }
-        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return new LinkLog(); }
+        var log = Json.LoadOrNew<LinkLog>(path);
+        log.Prune(now);
+        return log;
     }
 
     public void Save(string path) => Json.WriteAtomic(path, this);
@@ -254,12 +256,12 @@ public sealed class LinkLog
     {
         null => CoreText.L("Tanınmayan", "Unknown"),
         { Class: LinkClass.SignIn } => CoreText.L("Giriş", "Sign-in"),
-        { Class: LinkClass.OAuthCallback } => CoreText.L("Bağlayıcı girişi", "Connector sign-in"),
+        { Class: LinkClass.OAuthCallback } => CoreText.L("Bağlayıcı girişi", "Connector"),
         { Kind: LinkKind.NewChat } => CoreText.L("Yeni sohbet", "New chat"),
         { Kind: LinkKind.Code } => "Claude Code",
-        { Kind: LinkKind.Resume } => CoreText.L("Sohbete dön", "Resume"),
+        { Kind: LinkKind.Resume } => CoreText.L("Sohbeti sürdür", "Resume a chat"),
         { Kind: LinkKind.Cowork } => "Cowork",
-        { Kind: LinkKind.Settings } => CoreText.L("Ayarlar", "Settings"),
+        { Kind: LinkKind.Settings } => CoreText.L("Claude ayarları", "Claude settings"),
         _ => CoreText.L("Tanınmayan", "Unknown"),
     };
 }

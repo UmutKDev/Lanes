@@ -20,13 +20,16 @@ sealed class SessionsPage(MainWindow window) : Page(window)
 
     public static string TitleOf(AppController.SessionRow row) => row.Title ?? ProjectOf(row);
     public static string ProjectOf(AppController.SessionRow row) => row.ProjectPath != null ? WindowsPath.FileName(row.ProjectPath) : row.Session.ProjectFolderName;
-    static string KeyOf(string account, AppController.SessionRow row) => account + "/" + row.Session.Id;
-    static string KeyOf(AppController.SessionRow row) => KeyOf(row.Profile.Id, row);
+
+    /// <summary>The button that resumes a session at the end of its row, here and on other pages.</summary>
+    public static Button ResumeButton(AppController controller, AppController.SessionRow row) =>
+        Ui.IconButton("play", L.S("Terminalde sürdür", "Resume in a terminal"), () => controller.ResumeSession(row))
+            .Named(L.S($"{TitleOf(row)}, terminalde sürdür", $"{TitleOf(row)}, resume in a terminal"));
 
     // What the user chose; it stays when the page is built again.
     string search = "";
     string? account;
-    string? selected;
+    (string Account, string Session)? selected;
     int shown = Step;
     double room = SideFrom;
     bool Wide => room >= SideFrom;
@@ -58,7 +61,7 @@ sealed class SessionsPage(MainWindow window) : Page(window)
     protected override UIElement Build()
     {
         // The rows may have moved by one, so the keyboard goes back to the selected session, not to the same line.
-        if (list.IsKeyboardFocusWithin) Dispatcher.BeginInvoke(DispatcherPriority.Background, FocusList);
+        if (list.IsKeyboardFocusWithin) Dispatcher.BeginInvoke(DispatcherPriority.Background, () => InPlace(FocusList));
         rows = Controller.Sessions(int.MaxValue);
         var accounts = Controller.Library.ActiveProfiles.ToList();
         if (accounts.All(p => p.Id != account)) account = null;
@@ -67,8 +70,8 @@ sealed class SessionsPage(MainWindow window) : Page(window)
         {
             box = null;
             return Frame(title, null, Actions(), Ui.Card(Ui.Empty("history", L.S("Henüz oturum yok", "No sessions yet"),
-                L.S("Claude Code ile başladığın işler burada listelenir. Kaldığın yerden sürdürebilir ya da başka bir hesaba geçirebilirsin.",
-                    "What you start with Claude Code is listed here. Go on where you left off, or carry it over to another account."),
+                L.S("Claude Code ile başladığın işler burada listelenir. Kaldığın yerden sürdürebilir ya da başka bir hesaba kopyalayabilirsin.",
+                    "What you start with Claude Code is listed here. Go on where you left off, or copy it to another account."),
                 OpenButton(accounts)), 0));
         }
 
@@ -125,7 +128,7 @@ sealed class SessionsPage(MainWindow window) : Page(window)
         list.SelectionChanged += (_, _) =>
         {
             if (filling || Selected is not { } row) return;
-            selected = KeyOf(row);
+            selected = (row.Profile.Id, row.Session.Id);
             ShowDetails(row);
         };
         list.PreviewKeyDown += (_, e) =>
@@ -134,7 +137,6 @@ sealed class SessionsPage(MainWindow window) : Page(window)
             var row = item.Tag as AppController.SessionRow;
             if (e.Key == Key.Enter && row != null) Controller.ResumeSession(row);
             else if (e.Key is Key.Enter or Key.Space && row == null) ShowOlder();
-            else if (row != null && (e.Key == Key.Apps || e.SystemKey == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift)) Menu.Show(RowMenu(row), item);
             else return;
             e.Handled = true;
         };
@@ -152,9 +154,12 @@ sealed class SessionsPage(MainWindow window) : Page(window)
     void Fill()
     {
         var words = search.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var found = rows.Where(r => (account == null || r.Profile.Id == account) && words.All(w => SearchText.Matches(w, [TitleOf(r), ProjectOf(r), r.Profile.Name]))).ToList();
-        var at = found.FindIndex(r => KeyOf(r) == selected);
-        if (at < 0 && Wide) at = 0;
+        var found = rows.Where(r => (account == null || r.IsOf(account)) && words.All(w => SearchText.Matches(w, [TitleOf(r), ProjectOf(r), r.Profile.Name]))).ToList();
+        var at = selected is var (owner, session) ? found.FindIndex(r => r.Session.Id == session && r.IsOf(owner)) : -1;
+        // The chosen session may be thousands of rows down. It stays beside the list, which doesn't build all of them for it.
+        var chosen = at >= 0 ? found[at] : null;
+        if (at >= shown + Step) at = -1;
+        if (chosen == null && Wide) at = 0;
 
         filling = true;
         list.Items.Clear();
@@ -179,7 +184,7 @@ sealed class SessionsPage(MainWindow window) : Page(window)
         list.Visibility = none ? Visibility.Collapsed : Visibility.Visible;
         details.Visibility = none || !Wide ? Visibility.Collapsed : Visibility.Visible;
         nothing.Child = none ? NoResults() : null;
-        ShowDetails(Selected);
+        ShowDetails(Selected ?? chosen);
     }
 
     UIElement NoResults()
@@ -188,8 +193,8 @@ sealed class SessionsPage(MainWindow window) : Page(window)
         var text = (search.Trim(), name) switch
         {
             ("", _) => L.S($"{Format.Account(name ?? "", "ında")} henüz Claude Code oturumu yok.", $"{name} has no Claude Code sessions yet."),
-            (var s, null) => L.S($"\"{s}\" ile eşleşen bir oturum yok.", $"No session matches \"{s}\"."),
-            (var s, _) => L.S($"{Format.Account(name, "ında")} \"{s}\" ile eşleşen bir oturum yok.", $"No session in {name} matches \"{s}\"."),
+            (var s, null) => L.S($"“{s}” ile eşleşen bir oturum yok.", $"No session matches “{s}”."),
+            (var s, _) => L.S($"{Format.Account(name, "ında")} “{s}” ile eşleşen bir oturum yok.", $"No session in {name} matches “{s}”."),
         };
         return Ui.Empty("search", L.S("Oturum bulunamadı", "No sessions found"), text,
             Ui.Button(account == null ? L.S("Aramayı temizle", "Clear the search") : L.S("Bütün oturumları göster", "Show all sessions"), () =>
@@ -205,6 +210,8 @@ sealed class SessionsPage(MainWindow window) : Page(window)
     {
         var text = Ui.Text(Format.DayTitle(day), "Label");
         text.VerticalAlignment = VerticalAlignment.Center;
+        // The line can't be chosen, but it isn't faded like something switched off.
+        text.Opacity = 1;
         var line = new Border { Child = text, Height = first ? 28 : 29, Padding = new Thickness(16, 0, 16, 0), BorderThickness = new Thickness(0, first ? 0 : 1, 0, 0) };
         line.SetResourceReference(Border.BackgroundProperty, "Sub");
         line.SetResourceReference(Border.BorderBrushProperty, "Hair");
@@ -218,11 +225,11 @@ sealed class SessionsPage(MainWindow window) : Page(window)
         var time = room >= TimeFrom ? Ui.Text(when, "Caption").Digits() : null;
         var under = row.Title == null ? L.S("Adsız oturum", "Untitled session") : ProjectOf(row);
         var content = Ui.Row(Ui.Titles(TitleOf(row), time == null ? $"{under}, {when}" : under, wrap: false),
-            Wide ? time : Ui.Line(2, time?.Margin(0, 0, 6), Ui.IconButton("play", L.S("Terminalde sürdür", "Resume in a terminal"), () => Controller.ResumeSession(row)), Ui.MoreButton(() => RowMenu(row), L.S($"{TitleOf(row)}, diğer", $"{TitleOf(row)}, more"))),
+            Wide ? time : Ui.Line(2, time?.Margin(0, 0, 6), ResumeButton(Controller, row), Ui.MoreButton(() => RowMenu(row), L.S($"{TitleOf(row)}, diğer", $"{TitleOf(row)}, more"))).AtEdge(),
             new AccountBadge(row.Profile, 24), minHeight: 52);
         content.MouseLeftButtonDown += (_, e) => { if (e.ClickCount == 2) { e.Handled = true; Controller.ResumeSession(row); } };
         content.MouseRightButtonUp += (_, e) => { e.Handled = true; Menu.Show(RowMenu(row), content, atPointer: true); };
-        return Ruled(content, TitleOf(row), $"{TitleOf(row)}, {under}, {row.Profile.Name}, {Format.Ago(at)}", row);
+        return Menu.OnKeys(Ruled(content, TitleOf(row), $"{TitleOf(row)}, {under}, {row.Profile.Name}, {Format.Ago(at)}", row), () => RowMenu(row));
     }
 
     ListBoxItem OlderLine()
@@ -272,12 +279,12 @@ sealed class SessionsPage(MainWindow window) : Page(window)
         var title = Ui.Text(TitleOf(row), "Subtitle", wrap: true);
         title.TextTrimming = TextTrimming.CharacterEllipsis;
         title.MaxHeight = 3 * 24;
-        var who = Ui.Stack(6, Ui.Line(8, new AccountBadge(row.Profile, 20), Ui.Text(row.Profile.Name, "Body", "T2")),
+        var who = Ui.Stack(6, Ui.IconText(new AccountBadge(row.Profile, 20), Ui.Text(row.Profile.Name, "Body", "T2").Tip(row.Profile.Name), 8),
             row.Profile.IsResting(DateTimeOffset.Now) && row.Profile.LimitedUntil is { } until ? Ui.State(L.S($"Dinleniyor, bitiş {Format.Until(until)}", $"Resting until {Format.Until(until)}"), Tone.Warn, "moon") : null);
 
         static StackPanel Fact(string name, UIElement value) => Ui.Stack(2, Ui.Text(name, "Caption"), value);
         var folder = row.ProjectPath is { } path
-            ? Fact(L.S("Proje klasörü", "Project folder"), Ui.Split(Ui.Text(path, "Mono", "T1").Tip(path), Ui.IconButton("folderOpen", L.S("Klasörü göster", "Show the folder"), () => AppController.OpenInExplorer(path)).Margin(0, -6, -6, -6), 8))
+            ? Fact(L.S("Proje klasörü", "Project folder"), Ui.Split(Ui.Text(path, "Mono", "T1").Tip(path), Ui.IconButton("folderOpen", L.S("Klasörü göster", "Show the folder"), () => Controller.ShowFolder(path)).Margin(0, -6, -6, -6), 8))
             : Fact(L.S("Proje klasörü", "Project folder"), Ui.Stack(2, Ui.Text(row.Session.ProjectFolderName, "Mono", "T1").Tip(row.Session.ProjectFolderName),
                 Ui.Hint(L.S("Bu klasör bulunamadı. Claude Code hesabın başlangıç klasöründe açılır.", "This folder wasn't found. Claude Code opens in the account's start folder."))));
         var at = row.Session.ModifiedAt;
@@ -304,7 +311,7 @@ sealed class SessionsPage(MainWindow window) : Page(window)
     Menu RowMenu(AppController.SessionRow row)
     {
         var menu = new Menu().Item(L.S("Terminalde sürdür", "Resume in a terminal"), () => Controller.ResumeSession(row), "play");
-        if (row.ProjectPath is { } path) menu.Item(L.S("Klasörü göster", "Show the folder"), () => AppController.OpenInExplorer(path), "folderOpen");
+        if (row.ProjectPath is { } path) menu.Item(L.S("Klasörü göster", "Show the folder"), () => Controller.ShowFolder(path), "folderOpen");
         if (Targets(row).Count == 0) return menu;
         return FillTargets(menu.Line().Caption(L.S("Kopyasını başka bir hesapta sürdür", "Continue a copy in another account")), row);
     }
@@ -326,10 +333,14 @@ sealed class SessionsPage(MainWindow window) : Page(window)
     {
         if (Controller.MoveSession(row, target, continueInTerminal) is { } error)
         {
-            Dialog.Tell(Shell, L.S("Oturum taşınamadı", "The session wasn't moved"), error);
+            Dialog.Tell(Shell, L.S("Oturum kopyalanamadı", "The session wasn't copied"), error);
             return;
         }
-        selected = KeyOf(target.Id, row);
+        // The copy is selected, also when the list showed only the account it came from.
+        selected = (target.Id, row.Session.Id);
+        if (account != null) account = target.Id;
+        // The copy has no title until Claude gives it one, so a search for the title wouldn't find it.
+        if (row.Title != null) search = "";
         Refresh();
         if (!continueInTerminal && DesktopSessionHandoff.FindRecord(row.Session.Id, Controller.Paths.EffectiveDesktopDataDirectory(target)) == null)
             Dialog.Tell(Shell, L.S("Code sekmesine eklenemedi", "Not added to the Code tab"),
@@ -337,22 +348,22 @@ sealed class SessionsPage(MainWindow window) : Page(window)
                     $"The session was copied to {target.Name} and can be resumed in a terminal. To show in the Code tab, it has to come from the Claude app, and this account has to have used its Code tab at least once."));
     }
 
-    // MARK: Moves
+    // MARK: Copies
 
     IEnumerable<UIElement>? Actions()
     {
-        // A move to an account that is gone can't be taken back.
+        // A copy went with its account when that was deleted.
         var moves = Controller.Moves.Moves.Where(m => Controller.Library.Find(m.TargetId) != null).ToList();
         if (moves.Count == 0) return null;
-        return [Ui.MenuButton(L.S("Son taşımalar", "Recent moves"), () =>
+        return [Ui.MenuButton(L.S("Kopyalananlar", "Copied sessions"), () =>
         {
-            var menu = new Menu().Caption(L.S("Geri almak istediğin taşımayı seç", "Choose a move to undo"));
-            foreach (var move in moves) menu.Item(TitleOf(move), () => Undo(move), "undo", detail: Way(move));
+            var menu = new Menu().Caption(L.S("Silmek istediğin kopyayı seç", "Choose a copy to delete"));
+            foreach (var move in moves) menu.Item(TitleOf(move), () => Undo(move), "trash", detail: Way(move));
             return menu;
         }, icon: "history")];
     }
 
-    string TitleOf(SessionMove move) => move.Title ?? (ClaudeCodeSessionList.ProjectPath(move.Project, Controller.FolderExists) is { } path ? WindowsPath.FileName(path) : move.Project);
+    string TitleOf(SessionMove move) => move.Title ?? (Controller.ProjectPath(move.Project) is { } path ? WindowsPath.FileName(path) : move.Project);
 
     string Way(SessionMove move)
     {
@@ -370,6 +381,6 @@ sealed class SessionsPage(MainWindow window) : Page(window)
         var from = Controller.Library.Find(move.SourceId)?.Name;
         var body = L.S($"Lanes'in {Format.Account(to, "ında")} oluşturduğu kopya silinir.", $"The copy Lanes made in {to} is deleted.");
         if (from != null) body += L.S($" {Format.Account(from, "ındaki")} oturum olduğu gibi kalır.", $" The session in {from} stays as it is.");
-        if (Dialog.Confirm(Shell, L.S("Taşıma geri alınsın mı?", "Undo this move?"), body, L.S("Kopyayı sil", "Delete the copy"), danger: true)) Controller.UndoMove(move);
+        if (Dialog.Confirm(Shell, L.S("Kopya silinsin mi?", "Delete this copy?"), body, L.S("Kopyayı sil", "Delete the copy"), danger: true)) Controller.UndoMove(move);
     }
 }

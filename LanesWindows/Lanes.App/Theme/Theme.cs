@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shell;
@@ -34,8 +35,11 @@ static class Theme
     /// <summary>Mica, with Windows drawing the caption buttons over it, works from Windows 11 22H2.</summary>
     static bool MicaSupported => !Pictures && Environment.OSVersion.Version.Build >= 22621 && !SystemParameters.HighContrast && TransparencyOn();
 
-    /// <summary>Whether Lanes has to draw the minimise, maximise and close buttons itself.</summary>
+    /// <summary>Whether Lanes has to draw the minimise, maximise and close buttons itself. Can change while a window is open.</summary>
     public static bool DrawsCaptionButtons => !MicaSupported;
+
+    /// <summary>Windows 11 gives dialogs round corners and a line along them. Elsewhere Lanes draws the line.</summary>
+    static bool RoundsWindows => !Pictures && Environment.OSVersion.Version.Build >= 22000;
 
     // MARK: Fonts
 
@@ -82,6 +86,8 @@ static class Theme
             (System.Windows.Input.ApplicationCommands.SelectAll, "Tümünü seç", "Select all", "Ctrl+A"),
         })
             menu.Items.Add(new MenuItem { Command = command, Header = L.S(tr, en), InputGestureText = keys });
+        // WPF opens it by itself, and pages have to wait while it is open.
+        menu.Opened += (_, _) => Menu.Track(menu);
         Application.Current.Resources["TextMenu"] = menu;
     }
 
@@ -107,8 +113,23 @@ static class Theme
         catch (Exception) { return null; }
     }
 
+    /// <summary>What Lanes uses of Windows' own look: light or dark, contrast, transparency and the contrast colours.</summary>
+    static (bool, bool, bool, int) Look(AppTheme choice) => SystemParameters.HighContrast
+        ? (HighContrast.IsDark, true, TransparencyOn(), HighContrast.Fingerprint)
+        : (choice == AppTheme.Dark || choice == AppTheme.System && SystemPrefersDark(), false, TransparencyOn(), 0);
+
+    static (bool, bool, bool, int) applied;
+
+    /// <summary>
+    /// Windows said that a setting changed, which can be anything. Only a different look is applied,
+    /// because every page is made again for it.
+    /// </summary>
+    public static void SystemChanged(AppTheme choice) { if (Look(choice) != applied) Apply(choice); }
+
     public static void Apply(AppTheme choice)
     {
+        applied = Look(choice);
+        Application.Current.Resources["PopupMotion"] = SystemParameters.ClientAreaAnimation ? PopupAnimation.Fade : PopupAnimation.None;
         ResourceDictionary colors;
         if (SystemParameters.HighContrast)
         {
@@ -130,6 +151,30 @@ static class Theme
     }
 
     // MARK: Windows
+
+    /// <summary>The size a window opens with, smaller on a small screen, so that its title bar stays on it.</summary>
+    public static (double Width, double Height) StartSize(double width, double height)
+    {
+        var room = SystemParameters.WorkArea;
+        return (Math.Min(width, room.Width - 32), Math.Min(height, room.Height - 32));
+    }
+
+    /// <summary>The screen a window is on, without the taskbar, in the window's own units.</summary>
+    public static Rect RoomOf(Window window)
+    {
+        var area = System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(window).Handle).WorkingArea;
+        var dpi = VisualTreeHelper.GetDpi(window);
+        return new Rect(area.X / dpi.DpiScaleX, area.Y / dpi.DpiScaleY, area.Width / dpi.DpiScaleX, area.Height / dpi.DpiScaleY);
+    }
+
+    /// <summary>WPF centres a window on the screen with the pointer, which may be lower than the main one. The title bar has to stay in reach.</summary>
+    static void KeepOnScreen(Window window)
+    {
+        var room = RoomOf(window);
+        if (window.WindowState != WindowState.Normal || window.Top >= room.Top) return;
+        window.Height = Math.Min(window.Height, room.Height - 32);
+        window.Top = room.Top + 16;
+    }
 
     static readonly DependencyProperty KindProperty = DependencyProperty.RegisterAttached("Kind", typeof(WindowKind), typeof(Theme));
 
@@ -159,7 +204,8 @@ static class Theme
         WindowChrome.SetWindowChrome(window, new WindowChrome
         {
             GlassFrameThickness = new Thickness(-1),
-            CaptionHeight = kind == WindowKind.Main ? 40 : 0,
+            // Windows adds the resize border, which together makes the 40 of the title strip.
+            CaptionHeight = kind != WindowKind.Main ? 0 : resizes ? 34 : 40,
             CornerRadius = new CornerRadius(0),
             ResizeBorderThickness = window.ResizeMode == ResizeMode.NoResize ? new Thickness(0) : new Thickness(6),
             UseAeroCaptionButtons = kind == WindowKind.Main && resizes && MicaSupported,
@@ -168,9 +214,18 @@ static class Theme
         window.SourceInitialized += (_, _) =>
         {
             Backdrop(window);
+            if (kind == WindowKind.Main && !Pictures) KeepOnScreen(window);
             // A window sized to its content is measured with the old frame first.
             if (window.SizeToContent != SizeToContent.Manual) window.InvalidateMeasure();
         };
+    }
+
+    /// <summary>The line around a dialog or the palette, where Windows doesn't draw one.</summary>
+    public static Border Edge(UIElement content)
+    {
+        var edge = new Border { Child = content, BorderThickness = new Thickness(RoundsWindows ? 0 : 1) };
+        edge.SetResourceReference(Border.BorderBrushProperty, "PopLine");
+        return edge;
     }
 
     static void Backdrop(Window window)
@@ -181,27 +236,33 @@ static class Theme
         DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int));
         var round = DWMWCP_ROUND;
         DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref round, sizeof(int));
-        if ((WindowKind)window.GetValue(KindProperty) != WindowKind.Main) return;
-        var mica = MicaSupported;
-        if (mica)
+        if ((WindowKind)window.GetValue(KindProperty) != WindowKind.Main)
         {
-            // Mica alone is as light as the page beside the sidebar. This lets a quarter of it through.
-            var tint = ((SolidColorBrush)Ui.Res("WindowBackground")).Color;
-            window.Background = new SolidColorBrush(Color.FromArgb(0xBF, tint.R, tint.G, tint.B));
+            if (!RoundsWindows) return;
+            var line = ((SolidColorBrush)Ui.Res("PopLine")).Color;
+            var color = line.R | line.G << 8 | line.B << 16;
+            DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref color, sizeof(int));
+            return;
         }
+        var mica = MicaSupported;
+        if (window.ResizeMode != ResizeMode.NoResize) WindowChrome.GetWindowChrome(window).UseAeroCaptionButtons = mica;
+        // Windows draws its buttons under the window's content, so nothing may cover them.
+        if (mica) window.Background = Brushes.Transparent;
         else window.SetResourceReference(Control.BackgroundProperty, "WindowBackground");
         if (HwndSource.FromHwnd(hwnd) is { CompositionTarget: { } target })
             target.BackgroundColor = mica ? Colors.Transparent : ((SolidColorBrush)Ui.Res("WindowBackground")).Color;
-        var type = mica ? DWMSBT_MAINWINDOW : DWMSBT_NONE;
+        var type = mica ? DWMSBT_TABBEDWINDOW : DWMSBT_NONE;
         DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, ref type, sizeof(int));
     }
 
     const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
     const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+    const int DWMWA_BORDER_COLOR = 34;
     const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
     const int DWMWCP_ROUND = 2;
     const int DWMSBT_NONE = 1;
-    const int DWMSBT_MAINWINDOW = 2;
+    /// <summary>"Mica Alt", the stronger one: the ground around a page has to be darker than the page.</summary>
+    const int DWMSBT_TABBEDWINDOW = 4;
 
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 }
@@ -209,6 +270,9 @@ static class Theme
 /// <summary>Windows' contrast themes: the same colour names, filled from the user's system colours.</summary>
 static class HighContrast
 {
+    public static int Fingerprint => HashCode.Combine(SystemColors.WindowColor, SystemColors.WindowTextColor, SystemColors.HighlightColor, SystemColors.HighlightTextColor,
+        SystemColors.ControlColor, SystemColors.ControlTextColor, SystemColors.GrayTextColor);
+
     public static bool IsDark => SystemColors.WindowColor.R + SystemColors.WindowColor.G + SystemColors.WindowColor.B < 384;
 
     public static ResourceDictionary Colors()
@@ -223,7 +287,7 @@ static class HighContrast
         Put(SystemColors.WindowColor, "WindowBackground", "Layer", "Card", "Sub", "Pop", "Field", "Seg", "Stage", "OkSoft", "WarnSoft", "BadSoft", "InfoSoft", "Today");
         Put(SystemColors.WindowTextColor, "T1", "T2", "T3", "LayerLine", "CardLine", "Hair", "PopLine", "SegLine", "SwOff", "FieldEdge", "Ok", "OkDot", "OkLine", "Warn", "WarnLine", "Bad", "BadLine", "Info", "InfoLine", "Thumb", "Stub");
         Put(SystemColors.HighlightColor, "Acc", "AccH", "AccP", "SegOn", "Selection", "BadFill", "BadFillH");
-        Put(SystemColors.HighlightTextColor, "AccT", "Knob");
+        Put(SystemColors.HighlightTextColor, "AccT", "Knob", "SegOnT", "BadFillT");
         Put(Color.FromArgb(0x55, SystemColors.HighlightColor.R, SystemColors.HighlightColor.G, SystemColors.HighlightColor.B), "AccSoft", "Hover", "Press", "Sel");
         Put(SystemColors.ControlColor, "Ctl", "CtlH", "CtlP", "CtlDis", "Track");
         Put(SystemColors.ControlTextColor, "CtlLine", "CtlLine1", "CtlLine2");

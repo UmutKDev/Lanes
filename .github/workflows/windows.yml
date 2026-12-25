@@ -140,6 +140,32 @@ jobs:
           if ($after -match '--link') { Write-Error 'Cleanup did not give claude:// back'; exit 1 }
           Remove-Item -Recurse -Force $root
 
+      - name: Uninstall while Lanes is running
+        shell: pwsh
+        run: |
+          $root = "$env:LOCALAPPDATA\Lanes"
+          $app = "$env:LOCALAPPDATA\Programs\Lanes"
+          $key = 'HKCU:\Software\Classes\claude\shell\open\command'
+          $p = Start-Process out/installer/Lanes-Setup-x64.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          if (-not $p.WaitForExit(120000)) { Write-Error 'Installer hung'; exit 1 }
+          New-Item -ItemType Directory -Force $root | Out-Null
+          Set-Content "$root\settings.json" '{"linkRoutingEnabled":true,"finishedTour":true,"checksForUpdates":false,"browserHostEnabled":false}'
+          $lanes = Start-Process "$app\Lanes.exe" -ArgumentList '--hidden' -PassThru
+          Start-Sleep 8
+          $before = (Get-ItemProperty $key).'(default)'
+          "claude:// command: $before"
+          if ($lanes.HasExited) { Write-Error 'Lanes did not stay open'; exit 1 }
+          if ($before -notmatch '--link') { Write-Error 'Lanes did not take claude://'; exit 1 }
+          $u = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          if (-not $u.WaitForExit(120000)) { Write-Error 'Uninstaller hung'; exit 1 }
+          Start-Sleep 3
+          $after = (Get-ItemProperty $key -ErrorAction SilentlyContinue).'(default)'
+          "after uninstall: $after"
+          if (-not $lanes.HasExited) { Write-Error 'Lanes still runs'; Stop-Process -Id $lanes.Id -Force; exit 1 }
+          if (Test-Path "$app\Lanes.exe") { Write-Error 'Uninstall left Lanes.exe'; exit 1 }
+          if ($after -match '--link') { Write-Error 'Uninstall did not give claude:// back'; exit 1 }
+          Remove-Item -Recurse -Force $root
+
       - name: Use a larger screen where the runner can
         shell: pwsh
         continue-on-error: true

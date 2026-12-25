@@ -42,10 +42,14 @@ static class HealthChecks
             : L.S("Claude bağlantıları geri aldı. Lanes birkaç saniye içinde yeniden alır.", "Claude took the links back. Lanes takes them again in a few seconds."), "link"));
 
         var helper = controller.HasBrowserHelper;
-        checks.Add(new(helper || !controller.Settings.BrowserHostEnabled, L.S("Tarayıcı yardımcısı", "Browser helper"),
-            !controller.Settings.BrowserHostEnabled ? L.S("Eklenti desteği kapalı.", "Extension support is off.")
-            : helper ? L.S("Kurulu ve tarayıcılara tanıtılmış.", "Installed and known to your browsers.")
-            : L.S("Yardımcı program bu kurulumda yok. Lanes'i kurulum dosyasıyla yeniden kur.", "The helper is missing from this install. Install Lanes again with its installer."), "globe"));
+        var support = controller.Settings.BrowserHostEnabled;
+        var strangers = support && helper ? controller.Browsers().Where(b => b.State != BrowserRegistration.State.Current).Select(b => b.Browser.DisplayName).ToList() : [];
+        checks.Add(new(!support || helper && strangers.Count == 0, L.S("Tarayıcı yardımcısı", "Browser helper"),
+            !support ? L.S("Eklenti desteği kapalı.", "Extension support is off.")
+            : !helper ? L.S("Yardımcı program bu kurulumda yok. Lanes'i kurulum dosyasıyla yeniden kur.", "The helper is missing from this install. Install Lanes again with its installer.")
+            : strangers.Count == 0 ? L.S("Kurulu ve tarayıcılara tanıtılmış.", "Installed and known to your browsers.")
+            : L.S($"Şu tarayıcılar yardımcıyı tanımıyor: {string.Join(", ", strangers)}.", $"These browsers don't know the helper: {string.Join(", ", strangers)}."), "globe",
+            strangers.Count == 0 ? null : (L.S("Entegrasyonları aç", "Open Integrations"), () => showPage("integrations"))));
 
         var conflicts = controller.HotkeyConflicts.Select(controller.ShortcutName).ToList();
         checks.Add(new(conflicts.Count == 0, L.S("Kısayollar", "Shortcuts"),
@@ -57,15 +61,21 @@ static class HealthChecks
             ? new(true, L.S("Hesap listesi", "Account list"), controller.Paths.ProfilesFile, "list", IsPath: true)
             : new(false, L.S("Hesap listesi okunamadı", "The account list couldn't be read"),
                 L.S("Lanes eski dosyayı kendi klasöründe sakladı ve boş bir listeyle başladı.", "Lanes kept the old file in its folder and started with an empty list."), "list",
-                (L.S("Klasörü aç", "Open the folder"), () => AppController.OpenInExplorer(controller.Paths.Root))));
+                (L.S("Klasörü aç", "Open the folder"), () => controller.ShowFolder(controller.Paths.Root, ours: true))));
+
+        if (controller.Settings.SetAside != null)
+            checks.Add(new(false, L.S("Ayarlar okunamadı", "The settings couldn't be read"), controller.Settings.FromBackup
+                ? L.S("Lanes eski dosyayı kendi klasöründe sakladı ve son yedeği kullandı.", "Lanes kept the old file in its folder and used its last backup.")
+                : L.S("Lanes eski dosyayı kendi klasöründe sakladı ve varsayılan ayarlarla başladı.", "Lanes kept the old file in its folder and started with the default settings."), "settings",
+                (L.S("Klasörü aç", "Open the folder"), () => controller.ShowFolder(controller.Paths.Root, ours: true))));
 
         foreach (var account in controller.Library.ActiveProfiles.Where(p => p.ExpectedEmailDomains.Count > 0))
         {
             if (ClaudeCodeAccount.Read(controller.Paths.ClaudeCodeAccountFile(account)) is not { } signedIn) continue;
             var expected = account.ExpectsEmail(signedIn.Email);
             checks.Add(new(expected, L.S($"{account.Name}: Claude Code girişi", $"{account.Name}: Claude Code sign-in"),
-                expected ? signedIn.Email : L.S($"{signedIn.Email} ile girilmiş. Beklenen: {string.Join(", ", account.ExpectedEmailDomains)}",
-                    $"Signed in as {signedIn.Email}. Expected: {string.Join(", ", account.ExpectedEmailDomains)}"), "person",
+                expected ? signedIn.Email : L.S($"{signedIn.Email} ile giriş yapılmış. Beklenen: {string.Join(", ", account.ExpectedEmailDomains)}.",
+                    $"Signed in as {signedIn.Email}. Expected: {string.Join(", ", account.ExpectedEmailDomains)}."), "person",
                 expected ? null : (L.S("Hesabı aç", "Open the account"), () => showPage("account:" + account.Id))));
         }
         return checks;

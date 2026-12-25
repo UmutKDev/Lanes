@@ -33,9 +33,35 @@ public sealed class LanesSettings
 
     public static string FileFor(ProfilePaths paths) => WindowsPath.Join(paths.Root, "settings.json");
 
-    public static LanesSettings Load(ProfilePaths paths) => Json.LoadOrNew<LanesSettings>(FileFor(paths));
+    public static string BackupFor(ProfilePaths paths) => WindowsPath.Join(paths.Root, "settings.backup.json");
 
-    public void Save(ProfilePaths paths) => Json.WriteAtomic(FileFor(paths), this);
+    /// <summary>Where the old settings went, when Lanes couldn't understand their file.</summary>
+    [JsonIgnore] public string? SetAside { get; private set; }
+
+    /// <summary>These settings come from the backup, because the file couldn't be read.</summary>
+    [JsonIgnore] public bool FromBackup { get; private set; }
+
+    public static LanesSettings Load(ProfilePaths paths)
+    {
+        string? kept = null;
+        var fromBackup = false;
+        var settings = Json.LoadOrNew(FileFor(paths), file => kept = file, () =>
+        {
+            fromBackup = File.Exists(BackupFor(paths));
+            return Json.LoadOrNew<LanesSettings>(BackupFor(paths), _ => fromBackup = false);
+        });
+        settings.SetAside = kept;
+        settings.FromBackup = fromBackup;
+        return settings;
+    }
+
+    public void Save(ProfilePaths paths)
+    {
+        Json.WriteAtomic(FileFor(paths), this);
+        // The settings are saved by now; a backup that can't be written is made with the next change.
+        try { Json.WriteAtomic(BackupFor(paths), this); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
 
     public bool UsesTurkish(string uiCulture) => Language switch
     {

@@ -59,7 +59,10 @@ static class BrowserRegistration
             if (StateOf(browser, paths) is State.Current or State.Outdated)
                 Registry.CurrentUser.DeleteSubKeyTree(browser.RegistryKey, throwOnMissingSubKey: false);
         }
-        try { File.Delete(ManifestFile(paths)); } catch (IOException) { }
+        foreach (var file in new[] { ManifestFile(paths), AccountsFile(paths) })
+        {
+            try { File.Delete(file); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
     }
 
     public static void WriteAccounts(ProfilePaths paths, string json)

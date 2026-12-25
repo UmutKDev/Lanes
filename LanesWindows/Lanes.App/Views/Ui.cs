@@ -206,6 +206,14 @@ static class Ui
         return element;
     }
 
+    /// <summary>An icon button at the end of a row, moved so that its icon and not its empty edge lines up with what ends the other rows.</summary>
+    public static T AtEdge<T>(this T element) where T : FrameworkElement
+    {
+        element.HorizontalAlignment = HorizontalAlignment.Right;
+        element.Margin = new Thickness(element.Margin.Left, element.Margin.Top, -6, element.Margin.Bottom);
+        return element;
+    }
+
     /// <summary>What a screen reader says for a control without a text of its own.</summary>
     public static T Named<T>(this T element, string name) where T : DependencyObject
     {
@@ -258,7 +266,10 @@ static class Ui
     /// With an action the whole row can be clicked.
     /// </summary>
     public static FrameworkElement Row(string title, string? description = null, UIElement? trailing = null, UIElement? leading = null, Action? action = null, double minHeight = 0)
-        => Row(Titles(title, description), trailing, leading, action, minHeight);
+    {
+        var row = Row(Titles(title, description), trailing, leading, action, minHeight);
+        return action == null ? row : row.Named(string.IsNullOrEmpty(description) ? title : $"{title}, {description}");
+    }
 
     public static FrameworkElement Row(UIElement content, UIElement? trailing = null, UIElement? leading = null, Action? action = null, double minHeight = 0)
     {
@@ -289,13 +300,16 @@ static class Ui
     /// <summary>A titled part of a page: the title, an optional explanation and action, then the content.</summary>
     public static StackPanel Group(string title, UIElement content, string? hint = null, UIElement? action = null)
     {
-        var head = Split(Text(title, "Group"), action);
-        head.MinHeight = 20;
-        if (hint == null) return Stack(8, head, content);
+        if (hint == null)
+        {
+            var head = Split(Text(title, "Group"), action);
+            head.MinHeight = 20;
+            return Stack(8, head, content);
+        }
         var explanation = Hint(hint);
         explanation.MaxWidth = 640;
         explanation.HorizontalAlignment = HorizontalAlignment.Left;
-        return Stack(8, Stack(2, head, explanation), content);
+        return Stack(8, Split(Stack(2, Text(title, "Group"), explanation), action), content);
     }
 
     // MARK: Buttons
@@ -369,9 +383,9 @@ static class Ui
     }
 
     /// <summary>A quiet text button that leads somewhere else, such as "Tümü".</summary>
-    public static Button Link(string title, Action action, string? icon = null)
+    public static Button Link(string title, Action action)
     {
-        var button = new Button { Content = ButtonContent(title, icon, false), HorizontalAlignment = HorizontalAlignment.Left };
+        var button = new Button { Content = Line(4, ButtonContent(title, null, false) as UIElement, new Glyph("chevR", 12).Margin(0, 1)), HorizontalAlignment = HorizontalAlignment.Left };
         button.SetResourceReference(FrameworkElement.StyleProperty, "Button.Link");
         button.Click += (_, _) => action();
         return button.Named(title);
@@ -466,7 +480,7 @@ static class Ui
     public static ComboBox AccountCombo(IEnumerable<Profile> accounts, string? selected, Action<string?> changed, IEnumerable<(string? Value, string Title, string Icon)>? extra = null, double width = 200, string? name = null)
     {
         var choices = new List<(string? Value, string Title, Func<UIElement>? Icon)>();
-        foreach (var (value, title, icon) in extra ?? []) choices.Add((value, title, () => new Glyph(icon, 16, "T2")));
+        foreach (var (value, title, icon) in extra ?? []) choices.Add((value, title, () => new Glyph(icon, 16, "T2").Margin(1, 0, 1)));
         foreach (var p in accounts) choices.Add((p.Id, p.Name, () => new AccountBadge(p, 18)));
         return Combo(choices, selected, changed, width, name);
     }
@@ -566,7 +580,7 @@ static class Ui
     /// <summary>A bar at the top of a page for something the user should know or do.</summary>
     public static Border InfoBar(Tone tone, string title, string? body = null, params UIElement?[] actions)
     {
-        var icon = new Glyph(toneIcons[tone], 16, tone.ToString()) { VerticalAlignment = VerticalAlignment.Top }.Margin(0, 2, 12);
+        var icon = new Glyph(toneIcons[tone], 20, tone.ToString()) { VerticalAlignment = VerticalAlignment.Top }.Margin(0, 0, 14);
         var texts = Stack(2, title.Length > 0 ? Text(title, "Row", wrap: true) : null, body != null ? Text(body, "Caption", "T1", wrap: true) : null);
         var line = new DockPanel();
         var buttons = Line(8, actions);
@@ -574,7 +588,8 @@ static class Ui
         line.Children.Add(icon.Docked(Dock.Left));
         line.Children.Add(texts);
         texts.VerticalAlignment = VerticalAlignment.Center;
-        var bar = new Border { Child = line, Padding = new Thickness(14, 10, 12, 10), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1) };
+        // The icon and the text stand in the columns of the rows under the bar.
+        var bar = new Border { Child = line, Padding = new Thickness(16, 10, 16, 10), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1) };
         bar.SetResourceReference(Border.BackgroundProperty, tone + "Soft");
         bar.SetResourceReference(Border.BorderBrushProperty, tone + "Line");
         return bar;
@@ -583,6 +598,14 @@ static class Ui
     /// <summary>A thin bar for something that takes a while: the part that is done, 0 to 1, or null when nobody knows.</summary>
     public static ProgressBar Progress(double? done, string name)
         => new ProgressBar { Maximum = 1, Value = done ?? 0, IsIndeterminate = done == null }.Named(name);
+
+    /// <summary>A small dot beside something that has news for the user.</summary>
+    public static FrameworkElement Dot(Tone tone)
+    {
+        var dot = new System.Windows.Shapes.Ellipse { Width = 8, Height = 8 };
+        dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, tone.ToString());
+        return dot;
+    }
 
     /// <summary>A number in a small rounded box, for the sidebar.</summary>
     public static Border Count(int n, Tone? tone = null)
@@ -655,7 +678,8 @@ static class Ui
 
     // MARK: Tabs
 
-    public static StackPanel Tabs<T>(IEnumerable<(T Value, string Title)> tabs, T selected, Action<T> changed)
+    /// <param name="news">What is new on a tab, in words. It gets a dot.</param>
+    public static StackPanel Tabs<T>(IEnumerable<(T Value, string Title)> tabs, T selected, Action<T> changed, (T Tab, string About)? news = null)
     {
         var line = new StackPanel { Orientation = Orientation.Horizontal };
         var group = Guid.NewGuid().ToString();
@@ -663,6 +687,11 @@ static class Ui
         {
             var tab = new RadioButton { Content = title, GroupName = group, IsChecked = EqualityComparer<T>.Default.Equals(value, selected) };
             tab.SetResourceReference(FrameworkElement.StyleProperty, "Tab");
+            if (news is { } n && EqualityComparer<T>.Default.Equals(value, n.Tab))
+            {
+                tab.Content = Line(6, new TextBlock { Text = title }, Dot(Tone.Info));
+                tab.Tip(n.About).Named($"{title}, {n.About}");
+            }
             tab.Checked += (_, _) => changed(value);
             line.Children.Add(tab);
         }
@@ -704,6 +733,8 @@ sealed class FieldError : ContentControl
         Content = message == null ? null : Ui.State(message, Tone.Bad);
         Visibility = message == null ? Visibility.Collapsed : Visibility.Visible;
         foreach (var box in fields.OfType<TextBox>()) Field.SetError(box, message != null);
+        // Read aloud with the field, which gets the cursor right after this.
+        foreach (var field in fields) AutomationProperties.SetHelpText(field, message ?? "");
     }
 
     /// <summary>Shows the message of every check that fails and puts the cursor in the first of them. True when none does.</summary>
@@ -815,6 +846,7 @@ sealed class Menu : ContextMenu
     public static void Show(ContextMenu menu, FrameworkElement at, bool atPointer = false)
     {
         menu.PlacementTarget = at;
+        if (!atPointer && at is Button { HorizontalAlignment: HorizontalAlignment.Stretch }) menu.MinWidth = at.ActualWidth + 32;
         menu.Placement = atPointer ? PlacementMode.MousePoint : PlacementMode.Custom;
         // The menu carries its shadow's margin: 16 at the sides, 8 above.
         if (atPointer) { menu.HorizontalOffset = -14; menu.VerticalOffset = -6; }
@@ -844,10 +876,42 @@ sealed class Menu : ContextMenu
         Open(menu);
     }
 
+    /// <summary>
+    /// The keyboard's ways to the menu that a right click on a row opens: Shift+F10 and the menu key.
+    /// The menu key opens it when it goes up, because going up it would close a menu that is open.
+    /// </summary>
+    public static T OnKeys<T>(T row, Func<ContextMenu> menu) where T : FrameworkElement
+    {
+        row.KeyDown += (_, e) =>
+        {
+            if (e.SystemKey != Key.F10 || Keyboard.Modifiers != ModifierKeys.Shift) return;
+            e.Handled = true;
+            Show(menu(), row);
+        };
+        row.KeyUp += (_, e) =>
+        {
+            if (e.Key != Key.Apps) return;
+            e.Handled = true;
+            Show(menu(), row);
+        };
+        return row;
+    }
+
     static void Open(ContextMenu menu)
     {
-        menu.Closed += (_, _) => { if (OpenCount == 0) AllClosed?.Invoke(); };
         menu.IsOpen = true;
+        Track(menu);
+    }
+
+    /// <summary>Counts a menu that is open, until it closes. Menus that WPF opens by itself, such as that of a text field, are handed in here.</summary>
+    public static void Track(ContextMenu menu)
+    {
         open.Add(menu);
+        void Closed(object sender, RoutedEventArgs e)
+        {
+            menu.Closed -= Closed;
+            if (OpenCount == 0) AllClosed?.Invoke();
+        }
+        menu.Closed += Closed;
     }
 }

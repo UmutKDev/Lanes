@@ -54,13 +54,14 @@ public sealed class ProjectTimeLog
 
     [JsonPropertyName("days")] public Dictionary<string, Dictionary<string, Dictionary<string, double>>> Days { get; set; } = new();
 
-    /// <summary>Two writes to the same session folder at most five minutes apart count as work in between.</summary>
-    public bool RecordWrite(string id, string folderName, DateTime at, (DateTime At, string FolderName)? previous)
+    /// <summary>Two writes to the same project folder at most five minutes apart count as work in between.</summary>
+    /// <param name="previous">The write before this one in the same account and folder.</param>
+    public bool RecordWrite(string id, string folderName, DateTime at, DateTime? previous)
     {
-        if (previous is not { } p || p.FolderName != folderName) return false;
-        var gap = at - p.At;
+        if (previous is not { } before) return false;
+        var gap = at - before;
         if (gap <= TimeSpan.Zero || gap > JoinGap) return false;
-        var cursor = p.At;
+        var cursor = before;
         while (cursor < at)
         {
             var stop = cursor.Date.AddDays(1) < at ? cursor.Date.AddDays(1) : at;
@@ -138,32 +139,21 @@ public sealed class Timesheet
 
     public IEnumerable<Account> UsedAccounts => Accounts.Where(a => !a.IsEmpty);
 
-    public static string Duration(double seconds)
-    {
-        var minutes = (int)Math.Round(seconds / 60);
-        if (minutes <= 0) return "—";
-        var hours = minutes / 60;
-        var rest = minutes % 60;
-        if (hours == 0) return CoreText.L($"{rest} dk", $"{rest} min");
-        if (rest == 0) return CoreText.L($"{hours} sa", $"{hours} h");
-        return CoreText.L($"{hours} sa {rest:00} dk", $"{hours} h {rest:00} min");
-    }
-
     /// <summary>A CSV for spreadsheets. Cells that start with a formula sign get a quote, so a project name can't run as a formula.</summary>
-    public string Csv()
+    public string Csv(char separator = ',')
     {
-        static string Field(string text)
+        string Field(string text)
         {
             if (text.Length > 0 && "=+-@".Contains(text[0])) text = "'" + text;
-            return text.IndexOfAny([',', '"', '\n']) >= 0 ? "\"" + text.Replace("\"", "\"\"") + "\"" : text;
+            return text.IndexOfAny([separator, '"', '\n']) >= 0 ? "\"" + text.Replace("\"", "\"\"") + "\"" : text;
         }
-        static string Row(IEnumerable<string> cells, double[] seconds)
+        string Row(IEnumerable<string> cells, double[] seconds)
         {
             var days = seconds.Select(s => (int)Math.Round(s / 60)).ToList();
-            return string.Join(',', cells.Concat(days.Select(d => d.ToString(CultureInfo.InvariantCulture))).Append(days.Sum().ToString(CultureInfo.InvariantCulture)));
+            return string.Join(separator, cells.Concat(days.Select(d => d.ToString(CultureInfo.InvariantCulture))).Append(days.Sum().ToString(CultureInfo.InvariantCulture)));
         }
         var sb = new StringBuilder();
-        sb.Append(string.Join(',', new[] { CoreText.L("Hesap", "Account"), CoreText.L("Proje", "Project"), CoreText.L("Tür", "Kind") }
+        sb.Append(string.Join(separator, new[] { CoreText.L("Hesap", "Account"), CoreText.L("Proje", "Project"), CoreText.L("Tür", "Kind") }
             .Concat(DaysOfWeek.Select(FrontTimeLog.DayKey)).Append(CoreText.L("Toplam (dk)", "Total (min)")))).Append('\n');
         foreach (var a in UsedAccounts)
         {
@@ -171,15 +161,5 @@ public sealed class Timesheet
             foreach (var p in a.Projects.Where(p => p.Total >= 60)) sb.Append(Row([Field(a.Name), Field(p.Name), "Claude Code"], p.Seconds)).Append('\n');
         }
         return sb.ToString();
-    }
-
-    public string? Summary
-    {
-        get
-        {
-            var used = UsedAccounts.OrderByDescending(a => a.FrontTotal + a.CodeTotal).ToList();
-            if (used.Count == 0) return null;
-            return string.Join(" · ", used.Select(a => $"{a.Name}: {Duration(a.FrontTotal)}" + (a.CodeTotal >= 60 ? $", Claude Code {Duration(a.CodeTotal)}" : "")));
-        }
     }
 }

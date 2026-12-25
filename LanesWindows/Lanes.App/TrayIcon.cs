@@ -14,6 +14,8 @@ sealed class TrayIcon : IDisposable
     readonly Action showWindow;
     readonly Action quit;
     Menu? open;
+    /// <summary>What a click on the notification that is shown does.</summary>
+    Action? notified;
 
     public TrayIcon(AppController controller, Action showWindow, Action quit)
     {
@@ -32,6 +34,7 @@ sealed class TrayIcon : IDisposable
             if (e.Button == Forms.MouseButtons.Left) showWindow();
             else if (e.Button == Forms.MouseButtons.Right) ShowMenu();
         };
+        icon.BalloonTipClicked += (_, _) => notified?.Invoke();
         controller.Changed += UpdateTip;
         UpdateTip();
     }
@@ -71,6 +74,13 @@ sealed class TrayIcon : IDisposable
             {
                 foreach (var scene in controller.Library.Scenes) scenes.Item(scene.Name, () => controller.OpenScene(scene));
             }, "scenes");
+        // Needed at the moment the limit hits, while Claude is in front and Lanes is closed.
+        var others = controller.Library.ActiveProfiles.Where(p => !p.IsDefault).ToList();
+        if (others.Count > 0)
+            menu.Sub(L.S("Limite takıldı", "Hit its limit"), limit =>
+            {
+                foreach (var account in others) limit.Account(account, rest => rest.RestChoices(controller, account));
+            }, "moon");
         menu.Line();
         menu.Item(L.T("ShowLanes"), showWindow, "window");
         menu.Item(L.S("Ara ya da aç…", "Search or open…"), () => controller.Fire(ShortcutTarget.Palette), "search", keys: controller.Settings.Shortcuts.For(ShortcutTarget.Palette)?.ToString());
@@ -80,8 +90,9 @@ sealed class TrayIcon : IDisposable
     }
 
     /// <summary>A Windows notification from Lanes' icon.</summary>
-    public void ShowNotification(string title, string body)
+    public void ShowNotification(string title, string body, Action? clicked = null)
     {
+        notified = clicked;
         icon.BalloonTipTitle = title.Length > 63 ? title[..63] : title;
         icon.BalloonTipText = body.Length > 255 ? body[..255] : body;
         icon.BalloonTipIcon = Forms.ToolTipIcon.None;

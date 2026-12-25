@@ -15,7 +15,7 @@ static class AccountItems
             if (folders.Items.Count > 0) folders.Line();
             folders.Item(L.S("Klasör seç…", "Choose a folder…"), () =>
             {
-                var dialog = new Microsoft.Win32.OpenFolderDialog { InitialDirectory = account.DefaultProjectFolder ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) };
+                var dialog = new Microsoft.Win32.OpenFolderDialog { InitialDirectory = AppController.StartFolder(account) ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) };
                 if (dialog.ShowDialog(owner) == true) controller.OpenClaudeCode(account, dialog.FolderName);
             }, "folderOpen");
         }, "folder");

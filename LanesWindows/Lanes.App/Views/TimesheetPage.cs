@@ -59,7 +59,7 @@ sealed class TimesheetPage(MainWindow window) : Page(window)
                 ? Ui.Empty("calendar", L.S("Bu hafta henüz kayıt yok", "Nothing recorded yet this week"),
                     L.S("Bir hesabın Claude penceresi öne geldiğinde ya da Claude Code çalıştığında süre buraya eklenir.", "Time is added here while an account's Claude window is in front or Claude Code is working."))
                 : Ui.Empty("calendar", L.S("Bu haftada kayıt yok", "Nothing recorded in this week"),
-                    L.S($"Claude'un önde kaldığı süre {FrontTimeLog.KeptDays} gün, Claude Code süresi {ProjectTimeLog.KeptDays} gün saklanır.", $"Time in front is kept for {FrontTimeLog.KeptDays} days, Claude Code time for {ProjectTimeLog.KeptDays} days.")), 0)
+                    L.S($"Önde geçen süre {FrontTimeLog.KeptDays} gün, Claude Code proje süresi {ProjectTimeLog.KeptDays} gün saklanır.", $"Time in front is kept for {FrontTimeLog.KeptDays} days, Claude Code project time for {ProjectTimeLog.KeptDays} days.")), 0)
             : Ui.Card(new RoundClip(7) { Child = Table(sheet, used) }, 0);
         return Frame(L.S("Zaman Çizelgesi", "Timesheet"), Title(week), [Ui.Line(4, before, now, after), save], Ui.Stack(12, [card, .. Notes(week, used.Count > 0, ByCode(used))]));
     }
@@ -73,14 +73,19 @@ sealed class TimesheetPage(MainWindow window) : Page(window)
 
     /// <summary>Archived accounts count too: their time was spent all the same.</summary>
     Timesheet Sheet(DateTime week) => new(week, Controller.Library.Profiles.Select(p => (p.Id, p.Name)), Controller.FrontTime, Controller.ProjectTime,
-        folder => ClaudeCodeSessionList.ProjectPath(folder, Controller.FolderExists) is { } path ? WindowsPath.FileName(path) : folder, Controller.UnsavedFrontToday());
+        folder => Controller.ProjectPath(folder) is { } path ? WindowsPath.FileName(path) : folder, Controller.UnsavedFrontToday());
 
     void SaveCsv(Timesheet sheet)
     {
         var dialog = new Microsoft.Win32.SaveFileDialog { FileName = $"Lanes-{sheet.WeekStart:yyyy-MM-dd}.csv", Filter = "CSV|*.csv" };
         if (dialog.ShowDialog(Shell) != true) return;
-        try { File.WriteAllText(dialog.FileName, sheet.Csv(), new UTF8Encoding(true)); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Dialog.Tell(Shell, L.S("Dosya kaydedilemedi", "The file wasn't saved"), e.Message); }
+        try { File.WriteAllText(dialog.FileName, sheet.Csv(CultureInfo.CurrentCulture.TextInfo.ListSeparator is [var separator] ? separator : ','), new UTF8Encoding(true)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Trace.WriteLine("Timesheet: " + e.Message);
+            Dialog.Tell(Shell, L.S("Dosya kaydedilemedi", "The file wasn't saved"), L.S("Dosya başka bir programda açık olabilir. Onu kapat ya da başka bir klasör seç, sonra yeniden dene.",
+                "The file may be open in another program. Close it or choose another folder, then try again."));
+        }
     }
 
     // MARK: Under the card
@@ -94,15 +99,15 @@ sealed class TimesheetPage(MainWindow window) : Page(window)
                 : L.S("Hesap satırı, o hesabın Claude penceresinin önde kaldığı süredir. Proje satırları Claude Code oturum dosyalarından gelir, toplama eklenmez.",
                     "An account's row is how long its Claude was in front. Project rows come from Claude Code's session files and aren't in the total."));
             if (week < DateTime.Today.AddDays(1 - FrontTimeLog.KeptDays))
-                hint.Text += L.S($" Önde kalan süre {FrontTimeLog.KeptDays} gün saklanır.", $" Time in front is kept for {FrontTimeLog.KeptDays} days.");
+                hint.Text += L.S($" Önde geçen süre {FrontTimeLog.KeptDays} gün saklanır.", $" Time in front is kept for {FrontTimeLog.KeptDays} days.");
             yield return hint;
         }
         var (front, code) = (Controller.Settings.TracksFrontTime, Controller.Settings.TracksProjectTime);
         if (front && code) yield break;
-        var off = front ? L.S("Claude Code süresi şu anda kaydedilmiyor.", "Claude Code time isn't being recorded.")
-            : code ? L.S("Önde kalan süre şu anda kaydedilmiyor.", "Time in front isn't being recorded.")
+        var off = front ? L.S("Claude Code proje süresi şu anda kaydedilmiyor.", "Claude Code project time isn't being recorded.")
+            : code ? L.S("Önde geçen süre şu anda kaydedilmiyor.", "Time in front isn't being recorded.")
             : L.S("Süre şu anda kaydedilmiyor.", "Time isn't being recorded.");
-        yield return Ui.Line(8, new Glyph("info", 16, "T2"), Ui.Text(off, "Caption"), Ui.Link(L.S("Ayarları aç", "Open settings"), () => Shell.ShowPage("settings")).Margin(4));
+        yield return Ui.Line(8, new Glyph("info", 16, "T2"), Ui.Text(off, "Caption"), Ui.Link(L.S("Ayarları aç", "Open settings"), () => Shell.ShowPage("settings:general")).Margin(4));
     }
 
     // MARK: The table

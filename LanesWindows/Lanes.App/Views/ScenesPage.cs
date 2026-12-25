@@ -54,8 +54,8 @@ sealed class ScenesPage(MainWindow window) : Page(window)
 
         var open = Ui.Button(L.T("Open"), () => Controller.OpenScene(scene), icon: "play", small: true);
         open.IsEnabled = accounts.Any(a => !a.IsArchived);
-        open.Named(L.S($"{scene.Name} sahnesini aç", $"Open the {scene.Name} scene"));
-        var next = scene.Schedule == null ? null : Ui.Text(L.S("Sıradaki açılış ", "Opens next ") + NextTime(scene.Schedule), "Caption").Digits();
+        open.Named($"{scene.Name}, {L.T("Open")}");
+        var next = scene.Schedule == null || !open.IsEnabled ? null : Ui.Text(L.S("Sıradaki açılış ", "Opens next ") + NextTime(scene.Schedule), "Caption").Digits();
 
         var card = Ui.Card(new DockPanel { Children = { top.Docked(Dock.Top), Ui.Split(open, next).Docked(Dock.Bottom), who } }, new Thickness(16, 14, 16, 14));
         card.MouseRightButtonUp += (_, e) => { e.Handled = true; Menu.Show(SceneMenu(scene), card, atPointer: true); };
@@ -98,7 +98,7 @@ sealed class ScenesPage(MainWindow window) : Page(window)
 
     void Delete(ProfileScene scene)
     {
-        if (!Dialog.Confirm(Shell, L.S($"{scene.Name} sahnesi silinsin mi?", $"Delete the {scene.Name} scene?"),
+        if (!Dialog.Confirm(Shell, L.S($"“{scene.Name}” silinsin mi?", $"Delete “{scene.Name}”?"),
             L.S("Sahnedeki hesaplar ve açık pencereleri olduğu gibi kalır.", "The accounts in it and their open windows stay as they are."), L.S("Sil", "Delete"), danger: true)) return;
         Controller.Library.RemoveScene(scene.Id);
         Controller.Settings.SceneLastOpened.Remove(scene.Id);

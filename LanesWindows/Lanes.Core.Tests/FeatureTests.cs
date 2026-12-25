@@ -59,6 +59,19 @@ public class LinkTests
     }
 
     [Fact]
+    public void KindOfAnArchivedAccountFollowsTheGeneralRule()
+    {
+        var lib = Library(out var main, out var work, out var client);
+        var rules = new LinkRules { FallbackProfileId = client.Id, ByKind = { [LinkKind.Cowork] = work.Id } };
+        work.IsArchived = true;
+        var (account, reason) = rules.Decide(LinkKind.Cowork, null, DateTime.Now, main.Id, lib);
+        Assert.Same(client, account);
+        Assert.Equal(LinkReasonKind.Fallback, reason.Kind);
+        client.IsArchived = true;
+        Assert.Same(main, rules.Decide(LinkKind.Cowork, null, DateTime.Now, main.Id, lib).Profile);
+    }
+
+    [Fact]
     public void FlowGoesToStarterWithinTenMinutes()
     {
         var lib = Library(out var main, out var work, out _);
@@ -84,6 +97,10 @@ public class LinkTests
     [InlineData("SLACK.EXE, slack", "slack.exe")]
     [InlineData(" , ", "")]
     public void ReadsTypedPrograms(string typed, string expected) => Assert.Equal(expected, string.Join('|', LinkRule.ReadPrograms(typed)));
+
+    [Fact]
+    public void TypedNamesCanStandForOtherPrograms() =>
+        Assert.Equal(["ms-teams.exe", "slack.exe", "teams.exe"], LinkRule.ReadPrograms("Teams, Slack, teams.exe", name => name == "teams" ? "ms-teams.exe" : null));
 
     [Fact]
     public void PruneDropsDeletedTargets()
@@ -225,6 +242,10 @@ public class TimeAndSearchTests
         var sheet = new Timesheet(new DateTime(2026, 12, 21), [("a", "=cmd")], front, new ProjectTimeLog(), f => f, today: new DateTime(2026, 12, 25));
         Assert.Single(sheet.UsedAccounts);
         Assert.DoesNotContain("\n=cmd", sheet.Csv());
+        Assert.Contains("'=cmd,,", sheet.Csv());
+        // Excel splits by the list separator of the computer's region, which is a semicolon in Turkish.
+        Assert.Contains("'=cmd;;", sheet.Csv(';'));
+        Assert.DoesNotContain(",", sheet.Csv(';'));
     }
 
     [Theory]
@@ -292,9 +313,14 @@ public class SessionTests
     [Fact]
     public void ProjectPathIsRebuiltFromExistingFolders()
     {
-        var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { @"C:\Users", @"C:\Users\u", @"C:\Users\u\my app", @"C:\Users\u\my app\web.site" };
-        Assert.Equal(@"C:\Users\u\my app\web.site", ClaudeCodeSessionList.ProjectPath("C--Users-u-my-app-web-site", existing.Contains));
-        Assert.Null(ClaudeCodeSessionList.ProjectPath("C--Nope", existing.Contains));
+        string[] existing = [@"C:\Users", @"C:\Users\u", @"C:\Users\u\my", @"C:\Users\u\my app", @"C:\Users\u\my app\web.site", @"C:\Users\u\Müşteri işleri", @"C:\Users\u\Müşteri işleri\ödeme"];
+        IEnumerable<string> Folders(string path) => existing.Where(f => f.LastIndexOf('\\') is var cut && (cut == 2 ? f[..3] : f[..cut]).Equals(path, StringComparison.OrdinalIgnoreCase)).Select(WindowsPath.FileName);
+        Assert.Equal(@"C:\Users\u\my app\web.site", ClaudeCodeSessionList.ProjectPath("C--Users-u-my-app-web-site", Folders));
+        Assert.Equal(@"C:\Users\u\my app", ClaudeCodeSessionList.ProjectPath("c--users-u-my-app", Folders));
+        Assert.Equal(@"C:\Users\u\Müşteri işleri\ödeme", ClaudeCodeSessionList.ProjectPath(ClaudeCodeSessionList.FolderName(@"C:\Users\u\Müşteri işleri\ödeme"), Folders));
+        Assert.Equal(@"C:\", ClaudeCodeSessionList.ProjectPath("C--", Folders));
+        Assert.Null(ClaudeCodeSessionList.ProjectPath("C--Nope", Folders));
+        Assert.Null(ClaudeCodeSessionList.ProjectPath("C--Users-u-my-app-gone", Folders));
         Assert.Equal("C--Users-u-my-app", ClaudeCodeSessionList.FolderName(@"C:\Users\u\my app"));
     }
 

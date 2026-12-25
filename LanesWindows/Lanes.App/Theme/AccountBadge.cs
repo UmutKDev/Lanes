@@ -85,7 +85,8 @@ sealed class AccountBadge : FrameworkElement
         var text = new FormattedText(letter, CultureInfo.GetCultureInfo("tr-TR"), FlowDirection.LeftToRight,
             new Typeface(Theme.Font("TitleFont"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal), fontSize, letterBrush, null, TextFormattingMode.Ideal, pixelsPerDip);
         // Capital height is 0.727 em, so this baseline centres the letter itself, not its line.
-        dc.DrawText(text, new Point((size - text.WidthIncludingTrailingWhitespace) / 2, size / 2 + 0.3635 * fontSize - text.Baseline));
+        var ink = text.BuildGeometry(new Point()).Bounds;
+        dc.DrawText(text, new Point((size - text.WidthIncludingTrailingWhitespace) / 2, ink.IsEmpty ? size / 2 + 0.3635 * fontSize - text.Baseline : (size - ink.Height) / 2 - ink.Top));
         dc.Pop();
         if (dot) dc.DrawEllipse(Ui.Res("OkDot"), null, dotCenter, dotRadius, dotRadius);
     }

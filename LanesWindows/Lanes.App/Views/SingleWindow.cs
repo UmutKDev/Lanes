@@ -11,7 +11,7 @@ namespace Lanes.App;
 /// <summary>
 /// "Tek pencere": one Lanes window with the accounts in a rail. The chosen
 /// account's Claude window is kept over the content area and moves with it;
-/// the others are minimised, not quit, and leave the taskbar.
+/// the others are minimised, not quit. Lanes' button on the taskbar stands for all of them.
 /// </summary>
 sealed class SingleWindow : Window
 {
@@ -23,11 +23,16 @@ sealed class SingleWindow : Window
     readonly Stage stage;
     readonly Border layer = new() { CornerRadius = new CornerRadius(8, 0, 0, 0), BorderThickness = new Thickness(1, 1, 0, 0) };
     readonly DispatcherTimer follow = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    readonly WindowWatcher watcher;
     readonly bool wasOn;
     string? chosenId;
     DateTime waitsUntil;
     /// <summary>The Claude window over the content area, and the window that was in front when Lanes last looked.</summary>
     IntPtr pinned, front;
+    /// <summary>While the user moves or resizes Claude's window by its own frame, Lanes leaves it alone.</summary>
+    bool userMoves;
+    /// <summary>When Lanes last brought Claude's window back from being minimised or maximised.</summary>
+    DateTime broughtBack;
 
     Profile? Chosen => chosenId != null && controller.Library.Find(chosenId) is { IsArchived: false } account ? account : null;
 
@@ -38,8 +43,7 @@ sealed class SingleWindow : Window
         this.controller = controller;
         wasOn = controller.Settings.SingleWindow;
         Title = "Lanes";
-        Width = 1200;
-        Height = 800;
+        (Width, Height) = Theme.StartSize(1200, 800);
         MinWidth = 700;
         MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -60,24 +64,25 @@ sealed class SingleWindow : Window
         Content = root;
         TitleStrip.KeepInsideWhenMaximised(this, root);
 
-        controller.SingleWindowOwns = p => chosenId != null && p.Id != chosenId;
+        controller.SingleWindowOwns = p => chosenId != null && !p.IsArchived;
         controller.Changed += Refresh;
         Theme.Changed += Refresh;
         LocationChanged += (_, _) => Pin();
         // Its place in the window changes too, when the window is maximised.
         layer.SizeChanged += (_, _) => Pin();
-        StateChanged += (_, _) => { if (WindowState == WindowState.Minimized) PutAway(null); else Pin(); };
+        StateChanged += (_, _) => { if (WindowState == WindowState.Minimized) PutAway(null); else { Pin(); Raise(); } };
         Activated += (_, _) => Raise();
         follow.Tick += (_, _) => Follow();
         follow.Start();
+        watcher = new WindowWatcher(Native.EVENT_SYSTEM_MOVESIZESTART, Native.EVENT_SYSTEM_MOVESIZEEND, UserMoves);
         Closed += (_, _) =>
         {
             follow.Stop();
+            watcher.Dispose();
             controller.Changed -= Refresh;
             Theme.Changed -= Refresh;
             controller.SingleWindowOwns = null;
-            foreach (var p in controller.Library.ActiveProfiles.Where(p => !p.HidesFromTaskbar))
-                foreach (var hwnd in controller.WindowsOf(p)) Native.SetTaskbarButton(hwnd, true);
+            GiveButtonsBack(controller.Library.Profiles);
         };
         if (chosen != null && controller.Library.Find(chosen) is { } first) Choose(first);
         else Refresh();
@@ -87,8 +92,16 @@ sealed class SingleWindow : Window
     {
         // Turned off in the settings: the accounts go back to windows of their own.
         if (wasOn && !controller.Settings.SingleWindow) { Close(); return; }
+        // An account that was archived while its Claude runs has no row here any more, so its button is the only way to it.
+        GiveButtonsBack(controller.Library.ArchivedProfiles);
         rail.Refresh();
         stage.Refresh();
+    }
+
+    void GiveButtonsBack(IEnumerable<Profile> accounts)
+    {
+        foreach (var account in accounts.Where(p => !p.HidesFromTaskbar))
+            foreach (var hwnd in controller.WindowsOf(account)) Native.SetTaskbarButton(hwnd, true);
     }
 
     // MARK: Choosing an account
@@ -100,7 +113,7 @@ sealed class SingleWindow : Window
         pinned = IntPtr.Zero;
         waitsUntil = controller.IsRunning(account) ? DateTime.Now + Patience : DateTime.MinValue;
         PutAway(account);
-        foreach (var hwnd in controller.WindowsOf(account)) Native.SetTaskbarButton(hwnd, !account.HidesFromTaskbar);
+        foreach (var hwnd in controller.WindowsOf(account)) Native.SetTaskbarButton(hwnd, false);
         Refresh();
         Pin();
     }
@@ -139,8 +152,10 @@ sealed class SingleWindow : Window
     IntPtr ClaudeWindow()
     {
         if (pinned != IntPtr.Zero && Native.IsWindowVisible(pinned)) return pinned;
-        return pinned = Chosen is { } account ? controller.WindowsOf(account).FirstOrDefault() : IntPtr.Zero;
+        return pinned = Chosen is { } account ? controller.WindowsOf(account).FirstOrDefault(Native.IsMainWindow) : IntPtr.Zero;
     }
+
+    bool CanPin => WindowState != WindowState.Minimized && IsVisible && !userMoves && PresentationSource.FromVisual(layer) != null;
 
     /// <summary>
     /// Puts Claude's window exactly over the content area. Every number is a real pixel, so
@@ -148,19 +163,52 @@ sealed class SingleWindow : Window
     /// </summary>
     void Pin()
     {
-        if (WindowState == WindowState.Minimized || !IsVisible || PresentationSource.FromVisual(layer) == null) return;
+        if (!CanPin) return;
         var hwnd = ClaudeWindow();
         if (hwnd == IntPtr.Zero) return;
-        if (Native.IsIconic(hwnd) || Native.IsZoomed(hwnd)) Native.ShowWindow(hwnd, Native.SW_SHOWNOACTIVATE);
+        // A window that was maximised before it was minimised comes back maximised first.
+        for (var i = 0; i < 2 && (Native.IsIconic(hwnd) || Native.IsZoomed(hwnd)); i++)
+        {
+            Native.ShowWindow(hwnd, Native.SW_SHOWNOACTIVATE);
+            broughtBack = DateTime.Now;
+        }
+        var (whole, place) = Place(hwnd);
+        if ((whole.Left, whole.Top, whole.Right, whole.Bottom) != (place.Left, place.Top, place.Right, place.Bottom))
+            // Without waiting: a Claude that hangs must not hold Lanes up.
+            Native.SetWindowPos(hwnd, IntPtr.Zero, place.Left, place.Top, place.Right - place.Left, place.Bottom - place.Top, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_ASYNCWINDOWPOS);
+    }
+
+    /// <summary>Where the window is and where it belongs, both with the invisible border around it.</summary>
+    (Native.Rect Now, Native.Rect Place) Place(IntPtr hwnd)
+    {
         var from = layer.PointToScreen(new Point(layer.BorderThickness.Left, layer.BorderThickness.Top));
         var to = layer.PointToScreen(new Point(layer.ActualWidth, layer.ActualHeight));
         Native.GetWindowRect(hwnd, out var whole);
         var seen = Native.VisibleRect(hwnd);
         var (left, top) = ((int)Math.Round(from.X) - (seen.Left - whole.Left), (int)Math.Round(from.Y) - (seen.Top - whole.Top));
         var (right, bottom) = ((int)Math.Round(to.X) + (whole.Right - seen.Right), (int)Math.Round(to.Y) + (whole.Bottom - seen.Bottom));
-        if ((whole.Left, whole.Top, whole.Right, whole.Bottom) != (left, top, right, bottom))
-            // Without waiting: a Claude that hangs must not hold Lanes up.
-            Native.SetWindowPos(hwnd, IntPtr.Zero, left, top, right - left, bottom - top, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_ASYNCWINDOWPOS);
+        return (whole, new Native.Rect { Left = left, Top = top, Right = right, Bottom = bottom });
+    }
+
+    /// <summary>
+    /// The user takes hold of Claude's title bar or edge, which look like the window's own. When
+    /// they let go, Lanes moves and grows by the same amount.
+    /// </summary>
+    void UserMoves(uint what, IntPtr hwnd)
+    {
+        if (hwnd != pinned || pinned == IntPtr.Zero) return;
+        userMoves = what == Native.EVENT_SYSTEM_MOVESIZESTART;
+        if (userMoves) return;
+        if (CanPin && WindowState == WindowState.Normal)
+        {
+            var (now, place) = Place(hwnd);
+            var own = new WindowInteropHelper(this).Handle;
+            Native.GetWindowRect(own, out var lanes);
+            var (left, top) = (lanes.Left + now.Left - place.Left, lanes.Top + now.Top - place.Top);
+            var (right, bottom) = (lanes.Right + now.Right - place.Right, lanes.Bottom + now.Bottom - place.Bottom);
+            Native.SetWindowPos(own, IntPtr.Zero, left, top, right - left, bottom - top, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+        }
+        Pin();
     }
 
     const uint OnlyOrder = Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE;
@@ -173,10 +221,10 @@ sealed class SingleWindow : Window
     {
         var hwnd = ClaudeWindow();
         if (hwnd == IntPtr.Zero || WindowState == WindowState.Minimized) return;
-        Native.SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, OnlyOrder | Native.SWP_ASYNCWINDOWPOS);
+        Native.Lift(hwnd);
         if (Native.IsMouseDown()) return;
         // A moment later, because Lanes may be about to open another window of its own.
-        Dispatcher.BeginInvoke(DispatcherPriority.Background, () => { if (IsActive && Menu.OpenCount == 0) Native.SetForegroundWindow(hwnd); });
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, () => { if (IsActive && Menu.OpenCount == 0) Native.SetForegroundWindow(Native.GetLastActivePopup(hwnd)); });
     }
 
     /// <summary>
@@ -186,18 +234,29 @@ sealed class SingleWindow : Window
     void Follow()
     {
         var now = Native.GetForegroundWindow();
+        var own = new WindowInteropHelper(this).Handle;
         if (now != front)
         {
             front = now;
-            if (controller.ProfileOfProcess(Native.ProcessOf(now)) is { IsArchived: false } account)
+            // A dialog counts as its window. A small box that floats over other programs is not for Lanes.
+            var claude = Native.OwnerOf(now);
+            if (Native.IsMainWindow(claude) && controller.ProfileOfProcess(Native.ProcessOf(claude)) is { IsArchived: false } account)
             {
                 if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this);
                 if (account.Id != chosenId) Choose(account);
                 // Lanes stands right behind it, also when it was behind another app.
-                Native.SetWindowPos(new WindowInteropHelper(this).Handle, now, 0, 0, 0, 0, OnlyOrder);
+                Native.SetWindowPos(own, claude, 0, 0, 0, 0, OnlyOrder);
             }
         }
+        // Claude's own buttons work for both windows, because they look like one.
+        if (CanPin && pinned != IntPtr.Zero && DateTime.Now - broughtBack > TimeSpan.FromSeconds(2))
+        {
+            if (Native.IsIconic(pinned)) { WindowState = WindowState.Minimized; return; }
+            if (Native.IsZoomed(pinned)) WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+        }
         Pin();
+        // Windows may have refused to put Claude above Lanes while the user clicked something here.
+        if (now == own && CanPin && pinned != IntPtr.Zero && !Native.IsMouseDown() && !Native.IsAbove(pinned, own)) Native.Lift(pinned);
         stage.RefreshIfChanged();
     }
 
@@ -236,13 +295,13 @@ sealed class SingleWindow : Window
             var accounts = new StackPanel { Margin = new Thickness(0, 4, 0, 0) };
             foreach (var account in window.controller.Library.ActiveProfiles) accounts.Children.Add(AccountRow(account));
             accounts.Children.Add(Tool("add", L.T("AddAccount"), window.AddAccount).Margin(0, 4));
-            var tools = Ui.Stack(4, Tool("search", L.S("Ara ya da aç (Ctrl+K)", "Search or open (Ctrl+K)"), () => window.controller.Fire(ShortcutTarget.Palette)),
+            var tools = Ui.Stack(4, Tool("search", $"{L.S("Ara ya da aç", "Search or open")} ({window.controller.PaletteKeys})", () => window.controller.Fire(ShortcutTarget.Palette)),
                 Tool("home", L.S("Lanes sayfaları", "Lanes pages"), () => window.controller.OpenPage("overview")),
                 Tool("settings", L.S("Ayarlar", "Settings"), () => window.controller.OpenPage("settings")));
-            var dock = new DockPanel { Margin = new Thickness(4, 0, 4, 8) };
-            dock.Children.Add(tools.Margin(0, 8).Docked(Dock.Bottom));
-            dock.Children.Add(new ScrollViewer { Content = accounts, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Focusable = false });
-            return dock;
+            var all = new Grid { Margin = new Thickness(4, 0, 4, 8), RowDefinitions = { new RowDefinition(), new RowDefinition { Height = GridLength.Auto } } };
+            all.Children.Add(new ScrollViewer { Content = accounts, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Focusable = false });
+            all.Children.Add(tools.Margin(0, 8).At(0, 1));
+            return all;
         }
 
         RadioButton AccountRow(Profile account)
@@ -264,12 +323,7 @@ sealed class SingleWindow : Window
             row.ToolTipOpening += (_, _) => row.ToolTip = Tip();
             row.Click += (_, _) => window.Open(account);
             row.MouseRightButtonUp += (_, e) => { e.Handled = true; Menu.Show(window.AccountMenu(account), row, atPointer: true); };
-            row.KeyDown += (_, e) =>
-            {
-                if (e.Key == Key.Apps || e.Key == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift) { e.Handled = true; Menu.Show(window.AccountMenu(account), row); }
-                else if (e.Key == Key.Enter) { e.Handled = true; window.Open(account); }
-            };
-            return row;
+            return Menu.OnKeys(row, () => window.AccountMenu(account));
         }
 
         static Button Tool(string icon, string title, Action action)

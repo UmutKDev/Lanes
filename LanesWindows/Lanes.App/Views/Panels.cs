@@ -29,13 +29,13 @@ sealed class TilePanel(double minWidth, double gap, int maxColumns = 2) : Panel
     protected override Size ArrangeOverride(Size final)
     {
         var columns = Columns(final.Width);
-        var each = (final.Width - gap * (columns - 1)) / columns;
+        var each = Math.Floor((final.Width - gap * (columns - 1)) / columns);
         double y = 0;
         for (var i = 0; i < InternalChildren.Count; i += columns)
         {
             var row = Enumerable.Range(i, Math.Min(columns, InternalChildren.Count - i)).Max(j => InternalChildren[j].DesiredSize.Height);
             for (var j = i; j < Math.Min(i + columns, InternalChildren.Count); j++)
-                InternalChildren[j].Arrange(new Rect((j - i) * (each + gap), y, each, row));
+                InternalChildren[j].Arrange(new Rect((j - i) * (each + gap), y, j - i == columns - 1 ? final.Width - (columns - 1) * (each + gap) : each, row));
             y += row + gap;
         }
         return final;
@@ -169,7 +169,6 @@ sealed class ExtraPanel : Panel
     public ExtraPanel(UIElement main, UIElement? extra, double gap = 16)
     {
         this.gap = gap;
-        ClipToBounds = true;
         Children.Add(main);
         if (extra != null) Children.Add(extra);
     }
@@ -193,8 +192,12 @@ sealed class ExtraPanel : Panel
         var height = main.DesiredSize.Height;
         main.Arrange(new Rect(0, Math.Round((final.Height - height) / 2), Math.Min(final.Width, main.DesiredSize.Width), height));
         if (InternalChildren.Count == 1) return final;
-        var extra = InternalChildren[1].DesiredSize;
-        InternalChildren[1].Arrange(new Rect(fits ? final.Width - extra.Width : -10000, Math.Round((final.Height - extra.Height) / 2), extra.Width, extra.Height));
+        // Clipping the panel instead would cut the focus rings of what is in it.
+        var extra = InternalChildren[1];
+        extra.Opacity = fits ? 1 : 0;
+        extra.IsHitTestVisible = fits;
+        var size = extra.DesiredSize;
+        extra.Arrange(new Rect(fits ? final.Width - size.Width : 0, Math.Round((final.Height - size.Height) / 2), fits ? size.Width : 0, size.Height));
         return final;
     }
 }

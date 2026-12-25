@@ -134,7 +134,6 @@ static class SelfTest
             ("palette", () => new CommandPalette(controller, _ => { })),
             ("tour", () => new TourWindow(controller)),
             ("add", () => new AddAccountDialog(controller)),
-            ("single", () => new SingleWindow(controller)),
         })
         {
             try
@@ -149,6 +148,76 @@ static class SelfTest
             }
             catch (Exception e) { ok = false; log($"Window {name}: {e}"); }
         }
+        try { ok &= await Keyboard(controller, log); }
+        catch (Exception e) { ok = false; log($"Keyboard: {e}"); }
+        try { ok &= await Single(controller, outDir, log); }
+        catch (Exception e) { ok = false; log($"Single window: {e}"); }
+        return ok;
+    }
+
+    /// <summary>Types in the main window as a user without a mouse does.</summary>
+    static async Task<bool> Keyboard(AppController controller, Action<string> log)
+    {
+        var ok = true;
+        void Check(string what, bool good) { ok &= good; log($"Keyboard, {what}: {(good ? "ok" : "FAILED")}, focus on {System.Windows.Input.Keyboard.FocusedElement?.GetType().Name ?? "nothing"}"); }
+        async Task Type(string keys)
+        {
+            System.Windows.Forms.SendKeys.SendWait(keys);
+            await Task.Delay(400);
+        }
+
+        var window = new MainWindow(controller) { Width = 1120, Height = 740 };
+        window.Show();
+        window.Activate();
+        Native.SetForegroundWindow(new System.Windows.Interop.WindowInteropHelper(window).Handle);
+        await Task.Delay(600);
+        Page? Shown() => Preview.Inside<Page>(window).FirstOrDefault();
+        if (!window.IsActive) { log("Keyboard: Windows doesn't let the test have the keyboard, skipped"); window.Close(); return true; }
+
+        foreach (var key in MainWindow.PageKeys)
+        {
+            window.ShowPage(key);
+            await Task.Delay(300);
+            Check($"{key} has the focus", Shown()?.IsKeyboardFocusWithin == true);
+        }
+        window.ShowPage("settings");
+        await Task.Delay(300);
+        await Type("{END}");
+        await Type("{TAB}{TAB}{TAB}");
+        Check("Tab stays in the window", window.IsKeyboardFocusWithin);
+
+        // A dialog holds up what opens it, so the keys come from the outside.
+        _ = window.Dispatcher.BeginInvoke(window.AddAccount);
+        await Task.Delay(800);
+        var dialog = window.OwnedWindows.OfType<AddAccountDialog>().FirstOrDefault();
+        await Type("Deneme");
+        Check("the dialog takes the typed name", dialog?.Result.Name == "Deneme");
+        await Type("{ESC}");
+        Check("Esc closes the dialog", !window.OwnedWindows.OfType<AddAccountDialog>().Any());
+        window.Close();
+        return ok;
+    }
+
+    /// <summary>Shows a real Claude in the single window and looks whether it lies over the content area.</summary>
+    static async Task<bool> Single(AppController controller, string outDir, Action<string> log)
+    {
+        var work = controller.Library.Profiles[1];
+        var window = new SingleWindow(controller, work.Id) { Left = 0, Top = 0, WindowStartupLocation = System.Windows.WindowStartupLocation.Manual };
+        window.Show();
+        window.Activate();
+        await Task.Delay(TimeSpan.FromSeconds(4));
+        await ScreenOf(window, Path.Combine(outDir, "screen-single.png"), onTop: false);
+        Native.GetWindowRect(new System.Windows.Interop.WindowInteropHelper(window).Handle, out var lanes);
+        var ok = false;
+        foreach (var hwnd in controller.WindowsOf(work).Where(Native.IsMainWindow))
+        {
+            Native.GetWindowRect(hwnd, out var claude);
+            log($"Single window: Lanes {lanes.Left},{lanes.Top},{lanes.Right},{lanes.Bottom}, Claude {claude.Left},{claude.Top},{claude.Right},{claude.Bottom}, minimised {Native.IsIconic(hwnd)}");
+            // Both have an invisible border of a few pixels.
+            ok |= !Native.IsIconic(hwnd) && claude.Left > lanes.Left + 32 && claude.Top > lanes.Top + 16 && claude.Right <= lanes.Right + 12 && claude.Bottom <= lanes.Bottom + 12 && claude.Right > claude.Left + 400;
+        }
+        window.Close();
+        log($"Single window with Claude: {(ok ? "ok" : "FAILED")}");
         return ok;
     }
 
@@ -162,9 +231,9 @@ static class SelfTest
     }
 
     /// <summary>The window as it really looks on the screen, with its frame, its title bar buttons and its text at the screen's own scale.</summary>
-    static async Task ScreenOf(System.Windows.Window window, string file)
+    static async Task ScreenOf(System.Windows.Window window, string file, bool onTop = true)
     {
-        window.Topmost = true;
+        window.Topmost = onTop;
         window.Left = window.Top = 0;
         window.Activate();
         await Task.Delay(500);
