@@ -25,7 +25,7 @@ sealed class CommandPalette : Window
         ShowInTaskbar = false;
         Topmost = true;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
+        Theme.Prepare(this, mica: false);
         BorderBrush = (Brush)Application.Current.FindResource("CardBorder");
         BorderThickness = new Thickness(1);
 

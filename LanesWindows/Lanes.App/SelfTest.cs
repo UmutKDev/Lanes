@@ -97,7 +97,8 @@ static class SelfTest
     static async Task<bool> RenderPages(AppController controller, string outDir, Action<string> log)
     {
         var ok = true;
-        var window = new MainWindow(controller) { Width = 1000, Height = 720 };
+        Theme.Apply(AppTheme.Light);
+        var window = new MainWindow(controller) { Width = 1040, Height = 720 };
         window.Show();
         foreach (var key in new[] { "overview", "sessions", "links", "scenes", "timesheet", "integrations", "health", "settings", "privacy" })
         {
@@ -110,6 +111,20 @@ static class SelfTest
             }
             catch (Exception e) { ok = false; log($"Page {key}: {e}"); }
         }
+        // The same pages in dark mode.
+        Theme.Apply(AppTheme.Dark);
+        foreach (var key in new[] { "overview", "sessions", "integrations", "settings" })
+        {
+            try
+            {
+                window.ShowPage(key);
+                await Task.Delay(400);
+                Render(window, Path.Combine(outDir, $"page-{key}-dark.png"));
+                log($"Page {key} dark: ok");
+            }
+            catch (Exception e) { ok = false; log($"Page {key} dark: {e}"); }
+        }
+        Theme.Apply(AppTheme.Light);
         window.Close();
         foreach (var (name, make) in new (string, Func<System.Windows.Window>)[]
         {
@@ -138,7 +153,7 @@ static class SelfTest
         var element = (System.Windows.FrameworkElement)window.Content;
         var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(Math.Max(1, (int)element.ActualWidth), Math.Max(1, (int)element.ActualHeight), 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
         var background = new System.Windows.Media.DrawingVisual();
-        using (var dc = background.RenderOpen()) dc.DrawRectangle(System.Windows.Media.Brushes.White, null, new System.Windows.Rect(0, 0, element.ActualWidth, element.ActualHeight));
+        using (var dc = background.RenderOpen()) dc.DrawRectangle(Ui.Res("WindowBackground"), null, new System.Windows.Rect(0, 0, element.ActualWidth, element.ActualHeight));
         bitmap.Render(background);
         bitmap.Render(element);
         var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();

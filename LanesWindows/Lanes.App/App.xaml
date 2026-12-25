@@ -3,12 +3,12 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              ShutdownMode="OnExplicitShutdown">
   <Application.Resources>
-    <SolidColorBrush x:Key="Subtle" Color="#FF6B6B70" />
-    <SolidColorBrush x:Key="CardBackground" Color="#FFF7F7F9" />
-    <SolidColorBrush x:Key="CardBorder" Color="#FFE3E3E8" />
-    <Style TargetType="Button">
-      <Setter Property="Padding" Value="12,5" />
-      <Setter Property="MinWidth" Value="72" />
-    </Style>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <!-- Theme.Apply swaps the first dictionary between Light and Dark. -->
+        <ResourceDictionary Source="Theme/Light.xaml" />
+        <ResourceDictionary Source="Theme/Controls.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
   </Application.Resources>
 </Application>

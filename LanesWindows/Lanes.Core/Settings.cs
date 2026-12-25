@@ -4,10 +4,13 @@ namespace Lanes.Core;
 
 public enum AppLanguage { System, Turkish, English }
 
+public enum AppTheme { System, Light, Dark }
+
 /// <summary>Lanes for Windows' own settings, in <c>settings.json</c> next to <c>profiles.json</c>.</summary>
 public sealed class LanesSettings
 {
     [JsonPropertyName("language")] public AppLanguage Language { get; set; } = AppLanguage.System;
+    [JsonPropertyName("theme")] public AppTheme Theme { get; set; } = AppTheme.System;
     [JsonPropertyName("linkRoutingEnabled")] public bool LinkRoutingEnabled { get; set; }
     /// <summary>Claude's own <c>claude://</c> command, kept so turning routing off can put it back.</summary>
     [JsonPropertyName("claudeLinkCommand")] public string? ClaudeLinkCommand { get; set; }

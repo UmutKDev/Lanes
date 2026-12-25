@@ -37,7 +37,7 @@ sealed class TourWindow : Window
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
+        Theme.Prepare(this);
         Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/Assets/Lanes.ico"));
         next = Ui.Button("", Next, primary: true);
         back = Ui.Button(L.S("Geri", "Back"), () => { step = Math.Max(0, step - 1); Show(step); });

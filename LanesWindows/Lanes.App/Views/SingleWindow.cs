@@ -16,7 +16,7 @@ sealed class SingleWindow : Window
 {
     readonly AppController controller;
     readonly StackPanel accounts = new() { Margin = new Thickness(8) };
-    readonly Border content = new() { Background = new SolidColorBrush(Color.FromRgb(0xFA, 0xFA, 0xFC)) };
+    readonly Border content = new() { CornerRadius = new CornerRadius(8, 0, 0, 0), BorderThickness = new Thickness(1, 1, 0, 0) };
     readonly System.Windows.Threading.DispatcherTimer follow;
     string? activeId;
 
@@ -29,9 +29,12 @@ sealed class SingleWindow : Window
         MinWidth = 700;
         MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
+        Theme.Prepare(this);
         Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/Assets/Lanes.ico"));
-        var side = new DockPanel { Width = 72, Background = new SolidColorBrush(Color.FromRgb(0xF0, 0xF0, 0xF4)) };
+        content.SetResourceReference(Border.BackgroundProperty, "ContentBackground");
+        content.SetResourceReference(Border.BorderBrushProperty, "ContentBorder");
+        var side = new DockPanel { Width = 72 };
+        side.SetResourceReference(Panel.BackgroundProperty, "SidebarBackground");
         side.Children.Add(accounts);
         var root = new DockPanel();
         DockPanel.SetDock(side, Dock.Left);
@@ -72,7 +75,7 @@ sealed class SingleWindow : Window
             var button = new Button
             {
                 Content = badge, ToolTip = p.Name, Margin = new Thickness(0, 0, 0, 8), Padding = new Thickness(4), MinWidth = 0,
-                BorderThickness = new Thickness(p.Id == activeId ? 2 : 0), BorderBrush = Brushes.Black, Background = Brushes.Transparent,
+                BorderThickness = new Thickness(p.Id == activeId ? 2 : 0), BorderBrush = Ui.Res("Accent"),
                 Opacity = controller.IsRunning(p) ? 1 : 0.55,
             };
             button.Click += (_, _) => Select(p);

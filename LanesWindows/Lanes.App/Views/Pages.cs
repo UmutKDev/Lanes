@@ -10,16 +10,7 @@ sealed partial class MainWindow
 {
     Brush Subtle => (Brush)FindResource("Subtle");
 
-    Border Card(UIElement child) => new()
-    {
-        Child = child,
-        Padding = new Thickness(14, 12, 14, 12),
-        Margin = new Thickness(0, 0, 0, 10),
-        CornerRadius = new CornerRadius(10),
-        Background = (Brush)FindResource("CardBackground"),
-        BorderBrush = (Brush)FindResource("CardBorder"),
-        BorderThickness = new Thickness(1),
-    };
+    static Border Card(UIElement child) => Ui.Card(child);
 
     TextBlock Section(string title)
     {

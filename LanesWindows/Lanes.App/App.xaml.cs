@@ -59,6 +59,12 @@ public partial class App : Application
         }
 
         controller = new AppController(ProfilePaths.Standard());
+        Theme.Apply(controller.Settings.Theme);
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, ev) =>
+        {
+            if (ev.Category == Microsoft.Win32.UserPreferenceCategory.General && controller?.Settings.Theme == AppTheme.System)
+                Dispatcher.BeginInvoke(() => Theme.Apply(AppTheme.System));
+        };
         controller.Notify += (title, body, _) => tray?.ShowNotification(title, body);
         controller.ShowPage += ShowWindow;
         controller.ShowPalette += ShowPalette;

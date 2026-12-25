@@ -36,7 +36,7 @@ sealed class AccountEditor : Window
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
-        FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
+        Theme.Prepare(this);
 
         name.Text = profile.Name;
         monogram.Text = profile.Monogram;
@@ -158,7 +158,7 @@ sealed class AccountEditor : Window
         outer.AppendChild(inner);
         template.VisualTree = outer;
         var trigger = new Trigger { Property = ToggleButton.IsCheckedProperty, Value = true };
-        trigger.Setters.Add(new Setter(Border.BorderBrushProperty, Brushes.Black, "ring"));
+        trigger.Setters.Add(new Setter(Border.BorderBrushProperty, Ui.Res("TextPrimary"), "ring"));
         template.Triggers.Add(trigger);
         return template;
     }

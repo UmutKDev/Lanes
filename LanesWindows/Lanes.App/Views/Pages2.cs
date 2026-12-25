@@ -113,6 +113,18 @@ sealed partial class MainWindow
         language.SelectionChanged += (_, _) => { s.Language = (AppLanguage)((ComboBoxItem)language.SelectedItem).Tag; controller.SaveSettings(); RebuildSidebar(); };
         body.Children.Add(Ui.Text(L.S("Dil", "Language"), 12, FontWeights.SemiBold));
         body.Children.Add(language);
+        var theme = new ComboBox { Width = 200, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 8) };
+        foreach (var (value, label) in new[] { (AppTheme.System, L.S("Windows'a göre", "Follow Windows")), (AppTheme.Light, L.S("Açık", "Light")), (AppTheme.Dark, L.S("Koyu", "Dark")) })
+            theme.Items.Add(new ComboBoxItem { Content = label, Tag = value });
+        theme.SelectedItem = theme.Items.OfType<ComboBoxItem>().First(i => (AppTheme)i.Tag == s.Theme);
+        theme.SelectionChanged += (_, _) =>
+        {
+            s.Theme = (AppTheme)((ComboBoxItem)theme.SelectedItem).Tag;
+            controller.SaveSettings();
+            Dispatcher.BeginInvoke(() => Theme.Apply(s.Theme));
+        };
+        body.Children.Add(Ui.Text(L.S("Görünüm", "Appearance"), 12, FontWeights.SemiBold));
+        body.Children.Add(theme);
         body.Children.Add(Toggle(L.T("StartWithWindows"), s.StartsWithWindows, v => s.StartsWithWindows = v));
         body.Children.Add(Toggle(L.S("Tek pencere: bütün hesaplar bir Lanes penceresinde", "Single window: every account in one Lanes window"), s.SingleWindow, v =>
         {
@@ -175,14 +187,7 @@ sealed partial class MainWindow
         return PageFrame(L.S("Ayarlar", "Settings"), body);
     }
 
-    void RebuildSidebar()
-    {
-        foreach (var item in sidebar.Items.OfType<ListBoxItem>())
-        {
-            var pageInfo = Pages.First(p => p.Key == (string)item.Tag);
-            item.Content = L.S(pageInfo.Tr, pageInfo.En);
-        }
-    }
+    void RebuildSidebar() => BuildSidebarItems();
 
     TextBox ShortcutBox(string target)
     {
