@@ -1,0 +1,118 @@
+name: Windows Release
+
+# Builds the Windows installers and publishes them as a GitHub release tagged
+# windows-v<version>. Lanes for Windows updates itself from these releases.
+# Signing runs only when the WINDOWS_CERT_PFX (base64) and
+# WINDOWS_CERT_PASSWORD secrets exist.
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the release (off: build only)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Tests
+        run: dotnet test LanesWindows/Lanes.Core.Tests -c Release
+
+      - name: Publish
+        shell: pwsh
+        run: |
+          foreach ($rid in 'win-x64', 'win-arm64') {
+            foreach ($project in 'Lanes.App', 'Lanes.BrowserHost') {
+              dotnet publish "LanesWindows/$project" -c Release -r $rid --self-contained true `
+                -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
+                -o "out/$rid"
+              if ($LASTEXITCODE -ne 0) { exit 1 }
+            }
+            Get-ChildItem "out/$rid" -Filter *.pdb | Remove-Item
+          }
+
+      - name: Prepare signing
+        id: cert
+        shell: pwsh
+        env:
+          PFX: ${{ secrets.WINDOWS_CERT_PFX }}
+        run: |
+          if ($env:PFX) {
+            [IO.File]::WriteAllBytes("$env:RUNNER_TEMP\cert.pfx", [Convert]::FromBase64String($env:PFX))
+            "sign=true" >> $env:GITHUB_OUTPUT
+          } else { "sign=false" >> $env:GITHUB_OUTPUT; 'No certificate: building unsigned.' }
+
+      - name: Sign programs
+        if: steps.cert.outputs.sign == 'true'
+        shell: pwsh
+        env:
+          PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          Get-ChildItem out/win-*/*.exe | ForEach-Object {
+            & $signtool.FullName sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f "$env:RUNNER_TEMP\cert.pfx" /p $env:PASSWORD $_.FullName
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+
+      - name: Build installers
+        id: build
+        shell: pwsh
+        run: |
+          $path = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $path)) { choco install innosetup -y --no-progress | Out-Null }
+          [xml]$props = Get-Content LanesWindows/Directory.Build.props
+          $version = $props.Project.PropertyGroup.Version
+          foreach ($arch in 'x64', 'arm64') {
+            & $path /Qp "/DAppVersion=$version" "/DArch=$arch" "/DSourceDir=..\..\out\win-$arch" LanesWindows/installer/Lanes.iss
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Sign installers
+        if: steps.cert.outputs.sign == 'true'
+        shell: pwsh
+        env:
+          PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          Get-ChildItem out/installer/*.exe | ForEach-Object {
+            & $signtool.FullName sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f "$env:RUNNER_TEMP\cert.pfx" /p $env:PASSWORD $_.FullName
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+
+      - name: Checksums
+        shell: pwsh
+        run: |
+          Get-ChildItem out/installer/*.exe | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Set-Content out/installer/SHA256SUMS.txt
+          Get-Content out/installer/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lanes-windows-release
+          path: out/installer/*
+
+      - name: Publish release
+        if: inputs.publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = '${{ steps.build.outputs.version }}'
+          $tag = "windows-v$version"
+          $notes = "LanesWindows/release-notes/$version.md"
+          if (-not (Test-Path $notes)) { Write-Error "Missing $notes"; exit 1 }
+          # Never "latest": the Mac app's update feed, the Homebrew cask and the
+          # README all download from releases/latest.
+          gh release create $tag out/installer/Lanes-Setup-x64.exe out/installer/Lanes-Setup-arm64.exe out/installer/SHA256SUMS.txt `
+            --title "Lanes for Windows $version" --notes-file $notes --target $env:GITHUB_SHA --latest=false

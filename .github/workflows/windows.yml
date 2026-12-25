@@ -1,0 +1,226 @@
+name: Windows
+
+on:
+  push:
+    branches: [main, claude/project-thread-wc4v5c]
+    paths: ["LanesWindows/**", ".github/workflows/windows.yml"]
+  pull_request:
+    paths: ["LanesWindows/**", ".github/workflows/windows.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build, test and run with Claude
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Core tests
+        run: dotnet test LanesWindows/Lanes.Core.Tests -c Release
+
+      - name: Publish Lanes.exe and the browser helper
+        shell: pwsh
+        run: |
+          foreach ($rid in 'win-x64', 'win-arm64') {
+            foreach ($project in 'Lanes.App', 'Lanes.BrowserHost') {
+              dotnet publish "LanesWindows/$project" -c Release -r $rid --self-contained true `
+                -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
+                -o "out/$rid"
+              if ($LASTEXITCODE -ne 0) { exit 1 }
+            }
+            Get-ChildItem "out/$rid" -Filter *.pdb | Remove-Item
+          }
+          Get-ChildItem out -Recurse -File | Format-Table FullName, Length
+
+      - name: Build installers
+        shell: pwsh
+        run: |
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          if (-not $iscc) {
+            $path = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+            if (-not (Test-Path $path)) { choco install innosetup -y --no-progress | Out-Null }
+            $iscc = Get-Item $path
+          }
+          [xml]$props = Get-Content LanesWindows/Directory.Build.props
+          $version = $props.Project.PropertyGroup.Version
+          foreach ($arch in 'x64', 'arm64') {
+            & $iscc.Source /Qp "/DAppVersion=$version" "/DArch=$arch" "/DSourceDir=..\..\out\win-$arch" LanesWindows/installer/Lanes.iss
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+          Get-ChildItem out/installer | Format-Table Name, Length
+
+      - name: Install, check and uninstall
+        shell: pwsh
+        run: |
+          $p = Start-Process out/installer/Lanes-Setup-x64.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          if (-not $p.WaitForExit(120000)) { Write-Error 'Installer hung'; exit 1 }
+          $app = "$env:LOCALAPPDATA\Programs\Lanes"
+          foreach ($f in 'Lanes.exe', 'lanes-browser-host.exe', 'unins000.exe') { if (-not (Test-Path "$app\$f")) { Write-Error "Missing $f"; exit 1 } }
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Lanes.lnk")) { Write-Error 'No Start menu shortcut'; exit 1 }
+          $u = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          if (-not $u.WaitForExit(120000)) { Write-Error 'Uninstaller hung'; exit 1 }
+          Start-Sleep 3
+          if (Test-Path "$app\Lanes.exe") { Write-Error 'Uninstall left Lanes.exe'; exit 1 }
+          'Installer round trip OK'
+
+      - name: Install Claude
+        shell: pwsh
+        run: |
+          winget install --id Anthropic.Claude -e --accept-source-agreements --accept-package-agreements --silent | Select-Object -Last 3
+          Test-Path "$env:LOCALAPPDATA\AnthropicClaude\claude.exe"
+          Start-Sleep 5
+          Get-Process claude -ErrorAction SilentlyContinue | Stop-Process -Force
+
+      - name: Hook, browser helper and link routing
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path out/win-x64/Lanes.exe).Path
+          $root = "$env:LOCALAPPDATA\Lanes"
+          # Claude Code hook: one event file, nothing else.
+          New-Item -ItemType Directory -Force "$root\ClaudeCodeHooks\Events" | Out-Null
+          $h = Start-Process $exe -ArgumentList '--hook', 'abc-1', 'done' -PassThru
+          if (-not $h.WaitForExit(30000)) { Write-Error 'Hook hung'; exit 1 }
+          $event = Get-ChildItem "$root\ClaudeCodeHooks\Events" -Filter *.event | Select-Object -First 1
+          if (-not $event) { Write-Error 'Hook wrote no event'; exit 1 }
+          Get-Content $event.FullName
+          Remove-Item "$root\ClaudeCodeHooks\Events\*"
+
+          # Browser helper: hello, then a DPAPI vault round trip.
+          $info = New-Object System.Diagnostics.ProcessStartInfo (Resolve-Path out/win-x64/lanes-browser-host.exe).Path
+          $info.Arguments = 'chrome-extension://gfddmgggahfmohadmaohjddpkhfnfaeg/'
+          $info.RedirectStandardInput = $true; $info.RedirectStandardOutput = $true; $info.UseShellExecute = $false
+          $host_ = [System.Diagnostics.Process]::Start($info)
+          function Send($json) {
+            $bytes = [Text.Encoding]::UTF8.GetBytes($json)
+            $host_.StandardInput.BaseStream.Write([BitConverter]::GetBytes([uint32]$bytes.Length), 0, 4)
+            $host_.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+            $host_.StandardInput.BaseStream.Flush()
+            $len = New-Object byte[] 4; [void]$host_.StandardOutput.BaseStream.Read($len, 0, 4)
+            $n = [BitConverter]::ToUInt32($len, 0); $buf = New-Object byte[] $n; $read = 0
+            while ($read -lt $n) { $read += $host_.StandardOutput.BaseStream.Read($buf, $read, $n - $read) }
+            [Text.Encoding]::UTF8.GetString($buf)
+          }
+          $hello = Send '{"type":"hello"}'; "hello: $hello"
+          $set = Send '{"type":"vaultSet","key":"session.ci","value":"secret-value"}'; "set: $set"
+          $get = Send '{"type":"vaultGet","key":"session.ci"}'; "get: $get"
+          $host_.StandardInput.Close(); [void]$host_.WaitForExit(10000)
+          if ($hello -notmatch '"ok":true' -or $get -notmatch 'secret-value') { Write-Error 'Browser helper failed'; exit 1 }
+          if (Select-String -Path "$root\BrowserVault\*.bin" -Pattern 'secret-value' -Quiet) { Write-Error 'Vault is not sealed'; exit 1 }
+
+          # Link routing: Lanes takes claude:// from Claude and passes a link on.
+          Set-Content "$root\settings.json" '{"linkRoutingEnabled":true,"finishedTour":true,"checksForUpdates":false,"browserHostEnabled":false}'
+          $lanes = Start-Process $exe -ArgumentList '--hidden' -PassThru
+          Start-Sleep 8
+          $command = (Get-ItemProperty 'HKCU:\Software\Classes\claude\shell\open\command').'(default)'
+          "claude:// command: $command"
+          if ($command -notmatch '--link') { Write-Error 'Lanes did not take claude://'; exit 1 }
+          Start-Process 'claude://claude.ai/new'
+          Start-Sleep 20
+          $log = Get-Content "$root\link-log.json" -Raw -ErrorAction SilentlyContinue
+          "link log: $log"
+          $claude = Get-CimInstance Win32_Process -Filter "Name='claude.exe'" | Where-Object { $_.CommandLine -notmatch '--type=' }
+          $claude | ForEach-Object { $_.CommandLine }
+          Stop-Process -Id $lanes.Id -Force
+          Get-Process claude -ErrorAction SilentlyContinue | Stop-Process -Force
+          $c = Start-Process $exe -ArgumentList '--uninstall-cleanup' -PassThru
+          [void]$c.WaitForExit(30000)
+          $after = (Get-ItemProperty 'HKCU:\Software\Classes\claude\shell\open\command' -ErrorAction SilentlyContinue).'(default)'
+          "after cleanup: $after"
+          if (-not $log -or $log -notmatch 'newChat|new') { Write-Error 'No link was routed'; exit 1 }
+          if ($after -match '--link') { Write-Error 'Cleanup did not give claude:// back'; exit 1 }
+          Remove-Item -Recurse -Force $root
+
+      - name: Uninstall while Lanes is running
+        shell: pwsh
+        run: |
+          $root = "$env:LOCALAPPDATA\Lanes"
+          $app = "$env:LOCALAPPDATA\Programs\Lanes"
+          $key = 'HKCU:\Software\Classes\claude\shell\open\command'
+          $p = Start-Process out/installer/Lanes-Setup-x64.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          if (-not $p.WaitForExit(120000)) { Write-Error 'Installer hung'; exit 1 }
+          New-Item -ItemType Directory -Force $root | Out-Null
+          Set-Content "$root\settings.json" '{"linkRoutingEnabled":true,"finishedTour":true,"checksForUpdates":false,"browserHostEnabled":false}'
+          $lanes = Start-Process "$app\Lanes.exe" -ArgumentList '--hidden' -PassThru
+          Start-Sleep 8
+          $before = (Get-ItemProperty $key).'(default)'
+          "claude:// command: $before"
+          if ($lanes.HasExited) { Write-Error 'Lanes did not stay open'; exit 1 }
+          if ($before -notmatch '--link') { Write-Error 'Lanes did not take claude://'; exit 1 }
+          $u = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          if (-not $u.WaitForExit(120000)) { Write-Error 'Uninstaller hung'; exit 1 }
+          Start-Sleep 3
+          $after = (Get-ItemProperty $key -ErrorAction SilentlyContinue).'(default)'
+          "after uninstall: $after"
+          if (-not $lanes.HasExited) { Write-Error 'Lanes still runs'; Stop-Process -Id $lanes.Id -Force; exit 1 }
+          if (Test-Path "$app\Lanes.exe") { Write-Error 'Uninstall left Lanes.exe'; exit 1 }
+          if ($after -match '--link') { Write-Error 'Uninstall did not give claude:// back'; exit 1 }
+          Remove-Item -Recurse -Force $root
+
+      - name: Use a larger screen where the runner can
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Start-Sleep 3
+          Get-DisplayResolution
+
+      - name: Draw every screen
+        shell: pwsh
+        run: |
+          foreach ($language in 'tr', 'en') {
+            $out = "$env:RUNNER_TEMP\screens\$language"
+            $p = Start-Process out/win-x64/Lanes.exe -ArgumentList '--preview', $out, '--lang', $language -PassThru
+            if (-not $p.WaitForExit(240000)) { Write-Error 'Preview hung'; $p.Kill(); exit 1 }
+            Get-Content "$out\preview.log"
+            if ($p.ExitCode -ne 0) { Write-Error "Preview failed with $($p.ExitCode)"; exit 1 }
+          }
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: ${{ runner.temp }}/screens
+
+      - name: Self-test with three accounts
+        shell: pwsh
+        run: |
+          $out = "$env:RUNNER_TEMP\selftest"
+          # Start-Process -Wait would also wait for the Claude copies Lanes starts.
+          $p = Start-Process out/win-x64/Lanes.exe -ArgumentList '--self-test', $out -PassThru
+          if (-not $p.WaitForExit(300000)) { Write-Error 'Self-test did not finish in 5 minutes'; $p.Kill() }
+          Get-Content "$out\selftest.log"
+          Get-Content "$out\report.json" -ErrorAction SilentlyContinue
+          Get-Process claude -ErrorAction SilentlyContinue | Stop-Process -Force
+          if ($p.ExitCode -ne 0) { Write-Error "Self-test failed with $($p.ExitCode)"; exit 1 }
+
+      - name: Keep self-test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selftest
+          path: ${{ runner.temp }}/selftest/*.*
+
+      - name: Keep Lanes.exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lanes-windows
+          path: |
+            out/win-x64/*.exe
+            out/win-arm64/*.exe
+
+      - name: Keep installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lanes-windows-installers
+          path: out/installer/*.exe
