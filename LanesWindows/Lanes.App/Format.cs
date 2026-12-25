@@ -104,20 +104,32 @@ static class Format
         return h == 0 ? rest : m == 0 ? hours : $"{hours} {rest}";
     }
 
-    /// <summary>"Her gün", "Hafta içi", "Hafta sonu" or "Pzt, Çar". Days are numbered as in the files: 1 is Sunday.</summary>
-    public static string Weekdays(IReadOnlyCollection<int> days)
+    /// <summary>"Her gün", "Hafta içi", "Hafta sonu" or "Pzt ve Çar". Days are numbered as in the files: 1 is Sunday.</summary>
+    /// <param name="inside">The words stand inside a sentence, so they don't start with a capital.</param>
+    public static string Weekdays(IReadOnlyCollection<int> days, bool inside = false)
     {
         var set = days.Where(d => d is >= 1 and <= 7).ToHashSet();
-        if (set.Count is 0 or 7) return L.S("Her gün", "Every day");
-        if (set.SetEquals([2, 3, 4, 5, 6])) return L.S("Hafta içi", "Weekdays");
-        if (set.SetEquals([1, 7])) return L.S("Hafta sonu", "Weekends");
-        return string.Join(", ", WeekOrder.Where(set.Contains).Select(ShortWeekday));
+        if (set.Count is 0 or 7) return inside ? L.S("her gün", "every day") : L.S("Her gün", "Every day");
+        if (set.SetEquals([2, 3, 4, 5, 6])) return inside ? L.S("hafta içi", "weekdays") : L.S("Hafta içi", "Weekdays");
+        if (set.SetEquals([1, 7])) return inside ? L.S("hafta sonu", "weekends") : L.S("Hafta sonu", "Weekends");
+        return And(WeekOrder.Where(set.Contains).Select(ShortWeekday));
+    }
+
+    /// <summary>"Ana hesap, İş ve Müşteri": things in a row, as one says them.</summary>
+    public static string And(IEnumerable<string> items)
+    {
+        var all = items.ToList();
+        return all.Count < 2 ? string.Concat(all) : string.Join(", ", all[..^1]) + L.S(" ve ", " and ") + all[^1];
     }
 
     /// <summary>The week as the user reads it, Monday first, in the files' numbers.</summary>
     public static readonly int[] WeekOrder = [2, 3, 4, 5, 6, 7, 1];
     public static string ShortWeekday(int day) => (L.Turkish ? ShortDaysTr : ShortDaysEn)[day - 1];
     public static string Weekday(int day) => (L.Turkish ? DaysTr : DaysEn)[day - 1];
+
+    /// <summary>An account inside a Turkish sentence: "İş" with "ından" is "İş hesabından", and "Ana hesap" is "Ana hesabından".</summary>
+    public static string Account(string name, string ending) =>
+        (name.EndsWith("hesap", StringComparison.OrdinalIgnoreCase) ? name[..^1] + "b" : name.EndsWith("hesabı", StringComparison.OrdinalIgnoreCase) ? name[..^1] : name + " hesab") + ending;
 
     /// <summary>"4 hesap", "1 account", "3 accounts".</summary>
     public static string Count(int n, string tr, string one, string many) => L.S($"{n} {tr}", $"{n} {(n == 1 ? one : many)}");

@@ -123,7 +123,7 @@ sealed partial class AppController
         Running.FirstOrDefault(r => r.Pid == pid) is { } r ? Library.Find(r.ProfileId) : null;
 
     public IEnumerable<IntPtr> WindowsOf(Profile profile) =>
-        Running.Where(r => r.ProfileId == profile.Id).SelectMany(r => Native.TopLevelWindows(r.Pid));
+        Demo != null ? [] : Running.Where(r => r.ProfileId == profile.Id).SelectMany(r => Native.TopLevelWindows(r.Pid));
 
     void Tick()
     {
@@ -357,6 +357,13 @@ sealed partial class AppController
     }
 
     // MARK: Integrations
+
+    /// <summary>Whether the small program the browser extension talks to came with this install.</summary>
+    public bool HasBrowserHelper => Demo != null ? !Demo.LacksHelper : BrowserRegistration.HostAvailable;
+
+    /// <summary>The browsers on this computer that can use the Lanes extension, and whether they know the helper.</summary>
+    public List<(BrowserHost.Browser Browser, BrowserRegistration.State State)> Browsers() => Demo?.Browsers
+        ?? BrowserHost.Browsers.Where(BrowserRegistration.IsInstalled).Select(b => (b, BrowserRegistration.StateOf(b, Paths))).ToList();
 
     void ApplyIntegrations()
     {

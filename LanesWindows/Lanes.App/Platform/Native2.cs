@@ -9,6 +9,10 @@ static partial class Native
     [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr hwnd, int id);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
+    [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out Rect value, int size);
     [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LastInputInfo info);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
 
@@ -21,7 +25,7 @@ static partial class Native
     public const int WM_HOTKEY = 0x0312;
     public const uint WM_CLOSE = 0x0010;
     public const uint MOD_ALT = 1, MOD_CONTROL = 2, MOD_SHIFT = 4, MOD_WIN = 8, MOD_NOREPEAT = 0x4000;
-    public const uint SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40;
+    public const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40, SWP_ASYNCWINDOWPOS = 0x4000;
     public const int SW_HIDE = 0, SW_MINIMIZE = 6, SW_SHOWNOACTIVATE = 4;
 
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
@@ -32,6 +36,17 @@ static partial class Native
     {
         var info = new LastInputInfo { Size = (uint)Marshal.SizeOf<LastInputInfo>() };
         return GetLastInputInfo(ref info) ? unchecked((uint)Environment.TickCount - info.Time) / 1000.0 : 0;
+    }
+
+    /// <summary>Whether a mouse button is down right now, also before its message arrived.</summary>
+    public static bool IsMouseDown() => GetAsyncKeyState(1) < 0 || GetAsyncKeyState(2) < 0;
+
+    /// <summary>The part of a window the user sees. Windows adds an invisible border for resizing around it.</summary>
+    public static Rect VisibleRect(IntPtr hwnd)
+    {
+        GetWindowRect(hwnd, out var whole);
+        const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+        return DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, out var visible, Marshal.SizeOf<Rect>()) == 0 && visible.Right > visible.Left ? visible : whole;
     }
 
     public static int ProcessOf(IntPtr hwnd)

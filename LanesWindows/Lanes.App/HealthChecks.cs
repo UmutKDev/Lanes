@@ -26,12 +26,12 @@ static class HealthChecks
     public static List<Check> Run(AppController controller, Action<string> showPage)
     {
         var checks = new List<Check>();
-        var recheck = (L.S("Yeniden denetle", "Check again"), (Action)controller.RecheckInstallation);
+        var download = (L.T("Download"), (Action)(() => AppController.OpenUrl("https://claude.ai/download")));
         checks.Add(controller.Installation switch
         {
             ClaudeInstallation.Standard s => new(true, L.S("Claude uygulaması", "Claude app"), s.LauncherPath, "desktop", IsPath: true),
-            ClaudeInstallation.StorePackage => new(false, L.T("StoreTitle"), L.T("StoreBody"), "desktop", recheck),
-            _ => new(false, L.T("ClaudeMissingTitle"), L.T("ClaudeMissingBody"), "desktop", recheck),
+            ClaudeInstallation.StorePackage => new(false, L.T("StoreTitle"), L.T("StoreBody"), "desktop", download),
+            _ => new(false, L.T("ClaudeMissingTitle"), L.T("ClaudeMissingBody"), "desktop", download),
         });
 
         var routing = controller.Settings.LinkRoutingEnabled;
@@ -41,9 +41,10 @@ static class HealthChecks
             : ours ? L.S("Lanes yönlendiriyor.", "Lanes routes them.")
             : L.S("Claude bağlantıları geri aldı. Lanes birkaç saniye içinde yeniden alır.", "Claude took the links back. Lanes takes them again in a few seconds."), "link"));
 
-        var helper = controller.Demo != null || BrowserRegistration.HostAvailable;
+        var helper = controller.HasBrowserHelper;
         checks.Add(new(helper || !controller.Settings.BrowserHostEnabled, L.S("Tarayıcı yardımcısı", "Browser helper"),
-            helper ? L.S("Kurulu ve tarayıcılara tanıtılmış.", "Installed and known to your browsers.")
+            !controller.Settings.BrowserHostEnabled ? L.S("Eklenti desteği kapalı.", "Extension support is off.")
+            : helper ? L.S("Kurulu ve tarayıcılara tanıtılmış.", "Installed and known to your browsers.")
             : L.S("Yardımcı program bu kurulumda yok. Lanes'i kurulum dosyasıyla yeniden kur.", "The helper is missing from this install. Install Lanes again with its installer."), "globe"));
 
         var conflicts = controller.HotkeyConflicts.Select(controller.ShortcutName).ToList();

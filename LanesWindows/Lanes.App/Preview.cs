@@ -1,6 +1,8 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Lanes.App.Platform;
 using Lanes.Core;
 
 namespace Lanes.App;
@@ -19,11 +21,14 @@ static class Preview
         public string? FrontProfileId { get; set; }
         public DateTime FrontSince { get; set; }
         public HashSet<string> Folders { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public List<(BrowserHost.Browser Browser, BrowserRegistration.State State)> Browsers { get; set; } = [];
+        public bool LacksHelper { get; set; }
     }
 
     /// <param name="Prepare">Brings the window to what the picture should show, such as a page or an open menu.</param>
     /// <param name="Empty">Uses the pretend computer that has only the main account.</param>
-    sealed record Shot(string Name, Func<AppController, Window> Make, Action<Window>? Prepare = null, bool Empty = false);
+    /// <param name="After">Takes back what Prepare changed on the pretend computer, for the pictures that follow.</param>
+    sealed record Shot(string Name, Func<AppController, Window> Make, Action<Window>? Prepare = null, bool Empty = false, Action? After = null);
 
     static string? Option(string[] args, string name)
     {
@@ -67,12 +72,15 @@ static class Preview
                         if (shot.Prepare != null) _ = window.Dispatcher.BeginInvoke(() => shot.Prepare(window));
                         await Task.Delay(250);
                         Save(window, Path.Combine(outDir, $"{shot.Name}-{theme.ToString().ToLowerInvariant()}.png"), scale);
+                        // A menu that never closes would keep every later page from being built again.
+                        foreach (var menu in Popups().SelectMany(Inside<ContextMenu>).ToList()) menu.IsOpen = false;
                         foreach (var over in window.OwnedWindows.Cast<Window>().ToList()) over.Close();
                         window.Close();
                         await Task.Delay(30);
                         Log($"{shot.Name} {theme}: ok");
                     }
                     catch (Exception e) { failures++; Log($"{shot.Name} {theme}: {e}"); }
+                    finally { shot.After?.Invoke(); }
                 }
             }
         }
@@ -94,21 +102,132 @@ static class Preview
         foreach (var page in new[] { "overview", "sessions", "links", "scenes", "timesheet" }) yield return PageShot("empty-" + page, page, empty: true);
         yield return new("add", Main, w => ((MainWindow)w).AddAccount());
         yield return new("menu", Main, w => Menu.Show(((MainWindow)w).AccountMenu(work, fromList: true), (FrameworkElement)w.Content, atPointer: true));
+        yield return PageShot("sessions-account", "sessions:" + work.Id);
+        yield return new("sessions-search", Main, w => { ((MainWindow)w).ShowPage("sessions"); Type(w, "norda"); });
+        yield return new("sessions-moves", Main, w => { ((MainWindow)w).ShowPage("sessions"); Press(w, L.S("Son taşımalar", "Recent moves")); });
+        yield return new("sessions-undo", Main, w => { ((MainWindow)w).ShowPage("sessions"); w.UpdateLayout(); Inside<SessionsPage>(w).First().Undo(full.Moves.Moves[0]); });
+        yield return new("sessions-targets", Main, w => { ((MainWindow)w).ShowPage("sessions"); Press(w, L.S("Başka bir hesapta sürdür", "Continue in another account"), L.S(", diğer", ", more")); });
+        yield return PageShot("timesheet-before", $"timesheet:{Timesheet.WeekStartContaining(DateTime.Today).AddDays(-7):yyyy-MM-dd}");
+        yield return PageShot("timesheet-old", $"timesheet:{Timesheet.WeekStartContaining(DateTime.Today).AddDays(-35):yyyy-MM-dd}");
+        yield return new("timesheet-off", Main, w =>
+        {
+            full.Settings.TracksFrontTime = false;
+            ((MainWindow)w).ShowPage("timesheet");
+            full.Settings.TracksFrontTime = true;
+        });
         yield return PageShot("links-log", "links:log");
         yield return PageShot("settings-shortcuts", "settings:shortcuts");
         yield return PageShot("settings-updates", "settings:updates");
+        Shot With(string name, string page, Action change, Action back) => new(name, Main, w => { change(); HealthChecks.Forget(); ((MainWindow)w).ShowPage(page); }, After: () => { back(); HealthChecks.Forget(); });
+        Shot Update(string name, Updater.Status state, bool found = false, int? percent = null) => With("update-" + name, "settings:updates",
+            () => Updater.Pretend(state, found ? new(new Version(1, 1, 0), "windows-v1.1.0", "", "") : null, percent), () => Updater.Pretend(new(Updater.Phase.Idle)));
+        yield return Update("checking", new(Updater.Phase.Checking));
+        yield return Update("current", new(Updater.Phase.UpToDate));
+        yield return Update("ready", new(Updater.Phase.Ready), found: true);
+        yield return Update("downloading", new(Updater.Phase.Downloading), found: true, percent: 42);
+        yield return Update("starting", new(Updater.Phase.Starting), found: true);
+        yield return Update("offline", new(Updater.Phase.CheckFailed, Updater.Problem.NoNetwork));
+        yield return Update("blocked", new(Updater.Phase.InstallFailed, Updater.Problem.Installer), found: true);
+        void Taken(bool on) => full.SetHotkeyConflicts(on ? [ShortcutTarget.Palette, ShortcutTarget.Profile(work.Id)] : []);
+        yield return With("shortcuts-taken", "settings:shortcuts", () => Taken(true), () => Taken(false));
+        yield return With("health-problems", "health",
+            () => { Taken(true); full.Edit(work.Id, p => p.ExpectedEmailDomains = ["norda.com.tr"]); },
+            () => { Taken(false); full.Edit(work.Id, p => p.ExpectedEmailDomains = ["norda.example"]); });
+        var browsers = full.Demo!.Browsers;
+        void Extension(bool on) => full.Settings.BrowserHostEnabled = full.Settings.DoneNotifications = full.Settings.WaitingNotifications = on;
+        yield return With("integrations-off", "integrations", () => Extension(false), () => Extension(true));
+        yield return With("integrations-trouble", "integrations",
+            () => { full.Demo.LacksHelper = true; full.Demo.Browsers = [(BrowserHost.Browsers[0], BrowserRegistration.State.Missing), (BrowserHost.Browsers[1], BrowserRegistration.State.Outdated), (BrowserHost.Browsers[3], BrowserRegistration.State.Foreign)]; },
+            () => { full.Demo.LacksHelper = false; full.Demo.Browsers = browsers; });
         yield return new("scene-edit", Main, w => { ((MainWindow)w).ShowPage("scenes"); new SceneDialog(full, full.Library.Scenes[0]).Ask(w); });
         yield return new("scene-new", Main, w => { ((MainWindow)w).ShowPage("scenes"); new SceneDialog(full, null).Ask(w); });
         yield return new("rule-edit", Main, w => { ((MainWindow)w).ShowPage("links"); new LinkRuleDialog(full, full.Settings.LinkRules.Rules[0]).Ask(w); });
         yield return new("rule-new", Main, w => { ((MainWindow)w).ShowPage("links"); new LinkRuleDialog(full, null).Ask(w); });
+        yield return new("rule-error", Main, w => { ((MainWindow)w).ShowPage("links"); PressMain(new LinkRuleDialog(full, null)).Ask(w); });
+        yield return new("rule-programs", Main, w => { ((MainWindow)w).ShowPage("links"); PressMenu(new LinkRuleDialog(full, full.Settings.LinkRules.Rules[0])).Ask(w); });
+        yield return new("rule-night", Main, w => { ((MainWindow)w).ShowPage("links"); new LinkRuleDialog(full, full.Settings.LinkRules.Rules[2]).Ask(w); });
+        yield return new("scene-error", Main, w => { ((MainWindow)w).ShowPage("scenes"); PressMain(new SceneDialog(full, null)).Ask(w); });
+        yield return new("links-off", c =>
+        {
+            c.Settings.LinkRoutingEnabled = false;
+            var window = Main(c);
+            window.Closed += (_, _) => c.Settings.LinkRoutingEnabled = true;
+            return window;
+        }, w => ((MainWindow)w).ShowPage("links"));
+        yield return new("odd-links", c => Odd(c, Main(c)), w => ((MainWindow)w).ShowPage("links"));
+        yield return new("odd-scenes", c => Odd(c, Main(c)), w => ((MainWindow)w).ShowPage("scenes"));
+        yield return new("odd-log", c => Odd(c, Main(c)), w => ((MainWindow)w).ShowPage("links:log"));
+        yield return new("odd-scene-edit", c => Odd(c, Main(c)), w => { ((MainWindow)w).ShowPage("scenes"); new SceneDialog(full, full.Library.Scenes[^1]).Ask(w); });
+        yield return new("rule-menu", Main, w => { ((MainWindow)w).ShowPage("links"); PressMenu(w); });
+        yield return new("scene-menu", Main, w => { ((MainWindow)w).ShowPage("scenes"); PressMenu(w); });
         yield return new("delete", Main, w => ((MainWindow)w).DeleteAccount(full.Library.Profiles[3]));
         yield return new("tray", Main, w => Menu.Show(TrayIcon.MakeMenu(full, () => { }, () => { }), (FrameworkElement)w.Content, atPointer: true));
         yield return new("palette", c => new CommandPalette(c, _ => { }));
         yield return new("palette-search", c => new CommandPalette(c, _ => { }, L.S("müş", "cli")));
         yield return new("palette-none", c => new CommandPalette(c, _ => { }, "qqq"));
         for (var step = 0; step < TourWindow.Steps; step++) { var at = step; yield return new($"tour-{at + 1}", c => new TourWindow(c, at)); }
-        yield return new("single", c => new SingleWindow(c) { Width = width, Height = height });
+        SingleWindow Single(AppController c, Profile? chosen) => new(c, chosen?.Id) { Width = width, Height = height };
+        yield return new("single", c => Single(c, work));
+        yield return new("single-closed", c => Single(c, full.Library.Profiles[3]));
+        yield return new("single-none", c => Single(c, null));
     }
+
+    /// <summary>Clicks the first button whose name ends with one of these, once the page is laid out.</summary>
+    static void Press(Window window, params string[] names)
+    {
+        window.UpdateLayout();
+        Inside<Button>(window).FirstOrDefault(b => names.Any(System.Windows.Automation.AutomationProperties.GetName(b).EndsWith))?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+    }
+
+    /// <summary>Types in the page's search field.</summary>
+    static void Type(Window window, string text)
+    {
+        window.UpdateLayout();
+        if (Inside<TextBox>(window).FirstOrDefault() is { } box) box.Text = text;
+    }
+
+    static IEnumerable<T> Inside<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match) yield return match;
+            foreach (var inner in Inside<T>(child)) yield return inner;
+        }
+    }
+
+    /// <summary>Long names, an archived account and an empty scene, for as long as the window is open.</summary>
+    static MainWindow Odd(AppController c, MainWindow window)
+    {
+        var (work, old) = (c.Library.Profiles[1], c.Library.Profiles[^1]);
+        var (name, rules, kinds, scenes) = (work.Name, c.Settings.LinkRules.Rules.ToList(), new Dictionary<LinkKind, string?>(c.Settings.LinkRules.ByKind), c.Library.Scenes.ToList());
+        work.Name = "Norda Teknoloji ve Danışmanlık A.Ş.";
+        c.Settings.LinkRules.Rules.Add(new LinkRule { SourceApps = ["ms-teams.exe", "discord.exe", "msedge.exe"], Kinds = [LinkKind.Resume, LinkKind.Code], Window = new LinkTimeWindow { StartMinute = 600, EndMinute = 600, Weekdays = [2, 4, 1] }, TargetProfileId = old.Id });
+        c.Settings.LinkRules.Rules.Add(new LinkRule { Kinds = [LinkKind.Settings] });
+        c.Settings.LinkRules.ByKind[LinkKind.Cowork] = old.Id;
+        c.Library.AddScene(new ProfileScene { Name = L.S("Her sabah açtığım bütün hesaplar ve projeler", "Every account and project of my morning"), ProfileIds = [.. c.Library.Profiles.Select(p => p.Id)], Schedule = new SceneSchedule { MinuteOfDay = 1439, Weekdays = [2, 4, 1] } });
+        c.Library.AddScene(new ProfileScene { Name = L.S("Boş", "Empty") });
+        window.Closed += (_, _) => { work.Name = name; c.Settings.LinkRules.Rules = rules; c.Settings.LinkRules.ByKind = kinds; c.Library.Scenes = scenes; };
+        return window;
+    }
+
+    /// <summary>Clicks a dialog's main button once it is open, to show what it says about empty fields.</summary>
+    static Dialog PressMain(Dialog dialog) => WhenLoaded(dialog, b => b.IsDefault);
+
+    /// <summary>Opens the first menu of a dialog, or of a window's page.</summary>
+    static Dialog PressMenu(Dialog dialog) => WhenLoaded(dialog, OpensMenu);
+    static void PressMenu(Window window) => window.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => Press(window, OpensMenu));
+
+    static bool OpensMenu(Button b) => b.Content is Glyph && b.ToolTip is string tip && (tip.EndsWith("diğer", StringComparison.Ordinal) || tip.EndsWith("more", StringComparison.Ordinal))
+        || b.Content is StackPanel { Children: [.., Glyph] };
+
+    static Dialog WhenLoaded(Dialog dialog, Func<Button, bool> which)
+    {
+        dialog.Loaded += (_, _) => dialog.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () => Press(dialog, which));
+        return dialog;
+    }
+
+    static void Press(DependencyObject root, Func<Button, bool> which) => Inside<Button>(root).FirstOrDefault(which)?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
     /// <summary>
     /// Paints the window's content over the window's own background, then the
@@ -144,14 +263,17 @@ static class Preview
             bitmap.Render(picture);
         }
         foreach (Window dialog in window.OwnedWindows) if (dialog.Content is FrameworkElement content) Over(content, solid: true);
-        foreach (var popup in PresentationSource.CurrentSources.OfType<System.Windows.Interop.HwndSource>().Select(s => s.RootVisual).OfType<FrameworkElement>().Where(r => r.GetType().Name == "PopupRoot" && r.IsVisible))
-            Over(popup, solid: false);
+        foreach (var popup in Popups()) Over(popup, solid: false);
 
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
         using var stream = File.Create(file);
         encoder.Save(stream);
     }
+
+    /// <summary>The open menus and lists.</summary>
+    static IEnumerable<FrameworkElement> Popups() => PresentationSource.CurrentSources.OfType<System.Windows.Interop.HwndSource>().Select(s => s.RootVisual).OfType<FrameworkElement>()
+        .Where(r => r.GetType().Name == "PopupRoot" && r.IsVisible);
 
     static AppController DemoController(string root, string language, bool empty)
     {
@@ -220,11 +342,19 @@ static class Preview
         var clientDay = new ProfileScene { Name = tr ? "Müşteri günü" : "Client day", ProfileIds = [client.Id, work.Id, home.Id] };
         library.AddScene(morning);
         library.AddScene(clientDay);
+        settings.Shortcuts.Set(new KeyShortcut('S', ShortcutModifiers.Control | ShortcutModifiers.Alt, "S"), ShortcutTarget.Scene(morning.Id));
 
+        demo.Browsers = [(BrowserHost.Browsers[0], BrowserRegistration.State.Current), (BrowserHost.Browsers[1], BrowserRegistration.State.Current)];
+        settings.LastUpdateCheck = now.AddHours(-3);
+
+        foreach (var folder in new[] { @"C:\Projeler\blog", @"C:\Projeler\kavak\katalog", @"C:\Projeler\odeme-servisi" }) settings.RecentFolders.Use(folder);
         settings.LinkRoutingEnabled = true;
         settings.LinkRules.ByKind[LinkKind.Code] = work.Id;
-        settings.LinkRules.Rules.Add(new LinkRule { Name = "slack.exe", SourceApps = ["slack.exe"], Window = new LinkTimeWindow { StartMinute = 9 * 60, EndMinute = 18 * 60 }, TargetProfileId = work.Id });
+        settings.LinkRules.ByKind[LinkKind.NewChat] = null;
+        settings.LinkRules.FallbackProfileId = main.Id;
+        settings.LinkRules.Rules.Add(new LinkRule { Name = "slack.exe", SourceApps = ["slack.exe"], Window = new LinkTimeWindow { StartMinute = 9 * 60, EndMinute = 18 * 60, Weekdays = [2, 3, 4, 5, 6] }, TargetProfileId = work.Id });
         settings.LinkRules.Rules.Add(new LinkRule { Name = "outlook.exe", SourceApps = ["outlook.exe"], TargetProfileId = client.Id });
+        settings.LinkRules.Rules.Add(new LinkRule { Name = tr ? "Akşam" : "Evening", IsEnabled = false, Kinds = [LinkKind.NewChat, LinkKind.Cowork], Window = new LinkTimeWindow { StartMinute = 19 * 60, EndMinute = 2 * 60 }, TargetProfileId = home.Id });
         settings.Shortcuts.Set(new KeyShortcut('1', ShortcutModifiers.Control | ShortcutModifiers.Alt, "1"), ShortcutTarget.Profile(main.Id));
         settings.Shortcuts.Set(new KeyShortcut('2', ShortcutModifiers.Control | ShortcutModifiers.Alt, "2"), ShortcutTarget.Profile(work.Id));
 
@@ -270,7 +400,7 @@ static class Preview
             [client.Id] = [92, 135, 160, 78, 141, 0, 0],
             [home.Id] = [18, 0, 32, 24, 41, 95, 120],
         };
-        for (var back = 0; back < 30; back++)
+        for (var back = 0; back < 60; back++)
         {
             var day = now.Date.AddDays(-back);
             var weekday = ((int)day.DayOfWeek + 6) % 7;
@@ -278,6 +408,7 @@ static class Preview
             {
                 var m = minutes[weekday] * (100 - back % 5 * 6) / 100.0;
                 if (back == 0) m = Math.Min(m * 0.55, now.TimeOfDay.TotalMinutes / 3);
+                if (back >= FrontTimeLog.KeptDays) continue;
                 if (m > 0) front.Days.TryAdd(FrontTimeLog.DayKey(day), new());
                 if (m > 0) front.Days[FrontTimeLog.DayKey(day)][id] = m * 60;
             }
@@ -295,16 +426,23 @@ static class Preview
             Code(client, 2, pattern[client.Id][weekday] * 0.6 * share);
             Code(main, 3, weekday >= 5 ? pattern[main.Id][weekday] * 0.5 * share : 0);
         }
+        // The archived account was still in use until ten days ago.
+        for (var back = 10; back < 24; back++) front.Days[FrontTimeLog.DayKey(now.Date.AddDays(-back))][old.Id] = (20 + back * 7 % 45) * 60;
         Json.WriteAtomic(Path.Combine(paths.Root, "front-time.json"), front);
         Json.WriteAtomic(Path.Combine(paths.Root, "project-time.json"), code);
 
         var links = new LinkLog();
         void Link(int minutes, string kind, Profile to, string reason, string? source) => links.Entries.Add(new LinkLogEntry(Guid.NewGuid().ToString(), kind,
             DateTimeOffset.Now.AddMinutes(-minutes), tr ? $"{to.Name} hesabına iletildi." : $"Passed to {to.Name}.", to.Id, reason, source));
-        Link(12, "Claude Code", work, tr ? "Claude Code bağlantıları bu hesaba gider." : "Claude Code links go to this account.", "chrome.exe");
-        Link(74, tr ? "Yeni sohbet" : "New chat", work, tr ? "slack.exe kuralı" : "slack.exe rule", "slack.exe");
-        Link(190, tr ? "Sohbete dön" : "Resume", client, tr ? "outlook.exe kuralı" : "outlook.exe rule", "outlook.exe");
-        Link(60 * 22, tr ? "Bağlayıcı girişi" : "Connector sign-in", main, tr ? "Girişi bu hesap başlattı." : "This account started the sign-in.", "msedge.exe");
+        var byKind = tr ? "Bağlantı türüne göre seçilen hesap" : "Account chosen for this kind of link";
+        var inFront = tr ? "Son öndeki hesap" : "Account last in front";
+        Link(12, "Claude Code", work, byKind, "chrome.exe");
+        Link(74, tr ? "Yeni sohbet" : "New chat", work, tr ? "\"Slack\" kuralı" : "Rule \"Slack\"", "slack.exe");
+        Link(190, tr ? "Sohbete dön" : "Resume", client, tr ? "\"Outlook\" kuralı" : "Rule \"Outlook\"", "outlook.exe");
+        Link(60 * 22, tr ? "Bağlayıcı girişi" : "Connector sign-in", main, tr ? "Girişi başlatan hesap" : "Account that started the sign-in", "msedge.exe");
+        links.Entries.Add(new LinkLogEntry(Guid.NewGuid().ToString(), tr ? "Tanınmayan" : "Unknown", DateTimeOffset.Now.AddHours(-23), tr ? "Tanınmayan adres, iletilmedi." : "Not a Claude address; not passed on.", Source: "notion.exe"));
+        Link(60 * 26, tr ? "Yeni sohbet" : "New chat", main, inFront, null);
+        Link(60 * 50, "Cowork", client, inFront, "chrome.exe");
         links.Save(Path.Combine(paths.Root, "link-log.json"));
 
         var moves = new SessionMoveLog();

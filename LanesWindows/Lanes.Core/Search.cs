@@ -44,6 +44,53 @@ public static class FuzzyMatch
         return (Tier(needle, haystack) + Math.Min(placement, 999)) * 100 - Math.Min(haystack.Length, 99);
     }
 
+    /// <summary>
+    /// Which letters of <paramref name="text"/> a search found, so that they can stand out. With
+    /// <paramref name="loose"/> letters that are not beside each other count too, as in <see cref="Score"/>.
+    /// </summary>
+    public static SortedSet<int> Positions(string query, string text, bool loose = true)
+    {
+        // Folding can change the length, so every folded letter remembers where it came from.
+        var letters = new List<char>();
+        var from = new List<int>();
+        var at = 0;
+        foreach (var rune in text.EnumerateRunes())
+        {
+            var folded = SearchText.Fold(rune.ToString());
+            for (var i = 0; i < folded.Length; i++)
+            {
+                letters.Add(folded[i]);
+                from.Add(at + Math.Min(i, rune.Utf16SequenceLength - 1));
+            }
+            at += rune.Utf16SequenceLength;
+        }
+        var haystack = letters.ToArray();
+        IEnumerable<int> Whole(string piece)
+        {
+            var starts = Enumerable.Range(0, Math.Max(0, haystack.Length - piece.Length + 1)).Where(i => haystack.AsSpan(i, piece.Length).SequenceEqual(piece)).ToList();
+            return starts.Count == 0 ? [] : Enumerable.Range(starts.FindIndex(i => IsWordStart(i, haystack)) is >= 0 and var word ? starts[word] : starts[0], piece.Length);
+        }
+        var needle = SearchText.Fold(query.Trim());
+        if (needle.Length == 0) return [];
+        var found = Whole(needle).ToList();
+        if (found.Count == 0) found = needle.Split(' ', StringSplitOptions.RemoveEmptyEntries).SelectMany(Whole).ToList();
+        if (found.Count == 0 && loose && Score(query, text) != null)
+        {
+            // The first letters of the words when they are enough, otherwise the letters as they come.
+            var starts = Enumerable.Range(0, haystack.Length).Where(i => IsWordStart(i, haystack)).ToList();
+            found = Follow(needle, haystack, starts) ?? Follow(needle, haystack, Enumerable.Range(0, haystack.Length)) ?? [];
+        }
+        return [.. found.Select(i => from[i])];
+    }
+
+    static List<int>? Follow(string needle, char[] haystack, IEnumerable<int> places)
+    {
+        var found = new List<int>();
+        foreach (var place in places)
+            if (found.Count < needle.Length && haystack[place] == needle[found.Count]) found.Add(place);
+        return found.Count == needle.Length ? found : null;
+    }
+
     static bool IsWordStart(int index, char[] haystack) => index == 0 || Separators.Contains(haystack[index - 1]);
 
     static int Tier(char[] needle, char[] haystack)

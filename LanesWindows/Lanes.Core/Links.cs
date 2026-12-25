@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 namespace Lanes.Core;
 
@@ -123,6 +124,14 @@ public sealed class LinkRule
         if (Window != null && !Window.Contains(at)) return false;
         return true;
     }
+
+    /// <summary>Program names from what the user typed: "Slack; C:\Apps\Outlook.exe" gives slack.exe and outlook.exe.</summary>
+    public static List<string> ReadPrograms(string text) =>
+        Regex.Split(text, @"[,;\r\n]|(?<=\.exe)\s", RegexOptions.IgnoreCase)
+            .Select(part => WindowsPath.FileName(part.Trim(' ', '"')).ToLowerInvariant())
+            .Where(name => name.Length > 0)
+            .Select(name => name.EndsWith(".exe", StringComparison.Ordinal) ? name : name + ".exe")
+            .Distinct().ToList();
 }
 
 public enum LinkReasonKind { Rule, Kind, Fallback, Frontmost, DefaultAccount, FlowStarter }

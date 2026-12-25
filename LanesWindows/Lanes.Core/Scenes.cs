@@ -31,6 +31,8 @@ public sealed class ProfileScene
         foreach (var key in WindowFrames.Keys.Where(k => !ProfileIds.Contains(k)).ToList()) WindowFrames.Remove(key);
         if (WindowFrames.Count == 0) WindowFrames = null;
     }
+
+    public ProfileScene Clone() => JsonSerializer.Deserialize<ProfileScene>(JsonSerializer.Serialize(this, ProfileJson.Options), ProfileJson.Options)!;
 }
 
 public sealed record SceneWindowFrame(
@@ -56,6 +58,9 @@ public sealed class SceneSchedule
         if (weekdays.Count > 0 && !weekdays.Contains(CoreText.Weekday(day))) return null;
         return day.Date.AddMinutes(MinuteOfDay);
     }
+
+    /// <summary>When the scene opens next. A time that is just now counts as passed.</summary>
+    public DateTime Next(DateTime now) => Enumerable.Range(0, 8).Select(i => Occurrence(now.Date.AddDays(i))).OfType<DateTime>().First(time => time > now);
 
     /// <summary>Whether the scene should open now: its time passed less than two hours ago and it has not opened since.</summary>
     public bool IsDue(DateTime now, DateTime? lastOpened)

@@ -89,7 +89,7 @@ public partial class App : Application
         if (args.OpenProfileId != null || args.Link != null || args.LanesAddress != null) Handle(args);
         else if (!controller.Settings.FinishedTour) ShowTour();
         else if (!args.StartHidden && !controller.Settings.SingleWindow) ShowWindow(args.Page);
-        if (controller.Settings.ChecksForUpdates) _ = Updater.CheckInBackground(controller, tray);
+        _ = Updater.CheckInBackground(controller, tray);
     }
 
     static int RunHook(string id, ClaudeCodeHooks.Kind kind)
@@ -192,6 +192,13 @@ public partial class App : Application
         var tour = new TourWindow(controller!);
         tour.Closed += (_, _) => ShowWindow(null);
         tour.Show();
+    }
+
+    /// <summary>Shows the main window and asks for a new account, for the end of the tour.</summary>
+    public void AddAccount()
+    {
+        ShowWindow("overview");
+        Dispatcher.BeginInvoke(window!.AddAccount);
     }
 
     void Quit()

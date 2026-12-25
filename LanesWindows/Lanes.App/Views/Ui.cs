@@ -5,6 +5,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using Lanes.Core;
 
 namespace Lanes.App;
@@ -36,7 +37,7 @@ static class Ui
     // MARK: Text
 
     /// <summary>
-    /// Text in one of the styles of Theme/Controls.xaml: Page, Tour, Hero, Dialog, Number, Subtitle,
+    /// Text in one of the styles of Theme/Controls.xaml: Page, Tour, Intro, Hero, Dialog, Number, Subtitle,
     /// Tile, Group, Row, Body, Caption, Label, Key or Mono. One line with an ellipsis, unless it wraps.
     /// </summary>
     public static TextBlock Text(string text, string style = "Body", string? brush = null, bool wrap = false)
@@ -51,11 +52,50 @@ static class Ui
     /// <summary>A quiet explanation that wraps.</summary>
     public static TextBlock Hint(string text) => Text(text, "Caption", wrap: true);
 
+    /// <summary>A quiet explanation that names files or addresses. What stands between backticks is in the fixed-width font.</summary>
+    public static TextBlock Marked(string text)
+    {
+        var t = Hint("");
+        var parts = text.Split('`');
+        for (var i = 0; i < parts.Length; i++)
+        {
+            var run = new Run(parts[i]);
+            if (i % 2 == 1) run.SetResourceReference(TextElement.FontFamilyProperty, "MonoFont");
+            t.Inlines.Add(run);
+        }
+        return t;
+    }
+
     /// <summary>Numbers that stand under each other: every digit takes the same width.</summary>
     public static TextBlock Digits(this TextBlock text)
     {
         Typography.SetNumeralAlignment(text, FontNumeralAlignment.Tabular);
         return text;
+    }
+
+    /// <summary>A name in a list of search results, with the letters that were found heavier than the rest.</summary>
+    /// <param name="loose">Also marks letters that are not beside each other. Off for paths and addresses.</param>
+    public static TextBlock Found(string text, string query, string style = "Row", bool loose = true)
+    {
+        var marked = FuzzyMatch.Positions(query, text, loose);
+        if (marked.Count == 0) return Text(text, style);
+        var t = Text("", style);
+        t.FontWeight = FontWeights.Normal;
+        for (var i = 0; i < text.Length;)
+        {
+            var end = i;
+            var isFound = marked.Contains(i);
+            while (end < text.Length && marked.Contains(end) == isFound) end++;
+            var run = new Run(text[i..end]);
+            if (isFound)
+            {
+                run.FontWeight = FontWeights.SemiBold;
+                run.SetResourceReference(TextElement.ForegroundProperty, "T1");
+            }
+            t.Inlines.Add(run);
+            i = end;
+        }
+        return t;
     }
 
     /// <summary>A duration with its numbers heavier than the units, in the style given.</summary>
@@ -100,6 +140,14 @@ static class Ui
         var line = Arrange(new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center }, gap, children);
         foreach (var child in line.Children.OfType<FrameworkElement>()) child.VerticalAlignment = VerticalAlignment.Center;
         return line;
+    }
+
+    /// <summary>A badge or icon with a text beside it that shortens when there is no room.</summary>
+    public static DockPanel IconText(FrameworkElement icon, TextBlock text, double gap = 10)
+    {
+        text.VerticalAlignment = VerticalAlignment.Center;
+        icon.Margin = new Thickness(icon.Margin.Left, icon.Margin.Top, icon.Margin.Right + gap, icon.Margin.Bottom);
+        return new DockPanel { Children = { icon.Docked(Dock.Left), text } };
     }
 
     static StackPanel Arrange(StackPanel panel, double gap, UIElement?[] children)
@@ -224,7 +272,8 @@ static class Ui
         if (action == null) return new Border { Child = line, Padding = new Thickness(16, 8, 16, 8), MinHeight = minHeight, Background = Brushes.Transparent };
         var button = new Button { Content = line, Padding = new Thickness(16, 8, 16, 8), MinHeight = minHeight };
         button.SetResourceReference(FrameworkElement.StyleProperty, "Button.Row");
-        button.Click += (_, _) => action();
+        // Clicks on a switch or button in the row come up to it as well; those are not for the row.
+        button.Click += (_, e) => { if (e.OriginalSource == button) action(); };
         return button;
     }
 
@@ -290,6 +339,27 @@ static class Ui
         return button;
     }
 
+    /// <summary>Copies a text and shows a check for a moment, so the user sees that it worked.</summary>
+    public static Button CopyButton(string text)
+    {
+        Button button = null!;
+        button = IconButton("copy", L.S("Kopyala", "Copy"), () =>
+        {
+            // Another program can hold the clipboard; then nothing is copied and no check is shown.
+            try { Clipboard.SetText(text); } catch (System.Runtime.InteropServices.COMException) { return; }
+            void Show(string icon, string title, string? brush)
+            {
+                button.Content = new Glyph(icon, 16, brush);
+                button.Tip(title).Named(title);
+            }
+            Show("check", L.S("Kopyalandı", "Copied"), "Ok");
+            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1.6) };
+            timer.Tick += (_, _) => { timer.Stop(); Show("copy", L.S("Kopyala", "Copy"), null); };
+            timer.Start();
+        });
+        return button;
+    }
+
     /// <summary>The "…" button of a row, tile or header.</summary>
     public static Button MoreButton(Func<ContextMenu> menu, string? title = null)
     {
@@ -317,9 +387,15 @@ static class Ui
         return box.Named(name);
     }
 
-    /// <summary>A settings row with a switch at its right.</summary>
-    public static FrameworkElement SwitchRow(string title, string? description, bool on, Action<bool> changed, UIElement? leading = null)
-        => Row(title, description, Switch(on, changed, title), leading);
+    /// <summary>A settings row with a switch at its right. Not enabled when another setting makes it pointless.</summary>
+    public static FrameworkElement SwitchRow(string title, string? description, bool on, Action<bool> changed, UIElement? leading = null, bool enabled = true)
+    {
+        var titles = Titles(title, description);
+        var box = Switch(on, changed, title);
+        box.IsEnabled = enabled;
+        if (!enabled) foreach (var part in new[] { titles, leading }.OfType<UIElement>()) part.Opacity = 0.45;
+        return Row(titles, box, leading);
+    }
 
     public static CheckBox Check(string title, bool on, Action<bool>? changed = null)
     {
@@ -375,8 +451,11 @@ static class Ui
         public override string ToString() => Title;
     }
 
-    /// <summary>A closed list must not change its value when the user scrolls the page over it.</summary>
-    static void PassWheel(UIElement from, MouseWheelEventArgs e)
+    /// <summary>
+    /// Hands a turn of the wheel to what lies around a control: a closed list must not change its value,
+    /// and a part that only scrolls sideways must not hold up the page.
+    /// </summary>
+    internal static void PassWheel(UIElement from, MouseWheelEventArgs e)
     {
         e.Handled = true;
         if (VisualTreeHelper.GetParent(from) is UIElement parent)
@@ -440,6 +519,42 @@ static class Ui
         return grid;
     }
 
+    /// <summary>A field of a dialog under its label, with a quiet hint and room for what is wrong with it.</summary>
+    public static StackPanel Labelled(string label, FrameworkElement field, string? hint = null, FieldError? error = null)
+        => Stack(6, Text(label, "Row"), field, error, hint != null ? Hint(hint) : null);
+
+    /// <summary>A time of day such as "09.30". What the user types is tidied when they leave the field; read it with <see cref="Format.ParseTime"/>.</summary>
+    public static TextBox TimeInput(int minuteOfDay, string name)
+    {
+        var box = Input(Format.Time(minuteOfDay), width: 64, name: name);
+        box.TextAlignment = TextAlignment.Center;
+        box.MaxLength = 5;
+        box.LostKeyboardFocus += (_, _) => { if (Format.ParseTime(box.Text) is { } minute) box.Text = Format.Time(minute); };
+        box.GotKeyboardFocus += (_, _) => box.SelectAll();
+        return box;
+    }
+
+    /// <summary>The days of the week as toggles, Monday first. Days have the files' numbers; an empty list means every day.</summary>
+    public static StackPanel DayToggles(IReadOnlyCollection<int> days, Action<List<int>> changed)
+    {
+        var line = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var day in Format.WeekOrder)
+        {
+            var toggle = new ToggleButton { Content = Format.ShortWeekday(day), Tag = day, IsChecked = days.Count == 0 || days.Contains(day), Margin = new Thickness(line.Children.Count > 0 ? 4 : 0, 0, 0, 0) };
+            toggle.SetResourceReference(FrameworkElement.StyleProperty, "DayToggle");
+            toggle.Named(Format.Weekday(day));
+            toggle.Click += (_, _) =>
+            {
+                var on = line.Children.OfType<ToggleButton>().Where(t => t.IsChecked == true).Select(t => (int)t.Tag).ToList();
+                // No day at all would mean every day in the files, so the last one stays on.
+                if (on.Count == 0) { toggle.IsChecked = true; return; }
+                changed(on.Count == 7 ? [] : on);
+            };
+            line.Children.Add(toggle);
+        }
+        return line;
+    }
+
     // MARK: States and notices
 
     static readonly Dictionary<Tone, string> toneIcons = new() { [Tone.Info] = "info", [Tone.Ok] = "checkCircle", [Tone.Warn] = "warning", [Tone.Bad] = "error" };
@@ -465,6 +580,10 @@ static class Ui
         return bar;
     }
 
+    /// <summary>A thin bar for something that takes a while: the part that is done, 0 to 1, or null when nobody knows.</summary>
+    public static ProgressBar Progress(double? done, string name)
+        => new ProgressBar { Maximum = 1, Value = done ?? 0, IsIndeterminate = done == null }.Named(name);
+
     /// <summary>A number in a small rounded box, for the sidebar.</summary>
     public static Border Count(int n, Tone? tone = null)
     {
@@ -482,7 +601,7 @@ static class Ui
     {
         var caps = shortcut.Split('+').Select(key =>
         {
-            var cap = new Border { Child = Text(key, "Key"), Padding = new Thickness(5, 0, 5, 0), MinWidth = 20, Height = 18, CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1) };
+            var cap = new Border { Child = Text(key, "Key").Margin(0, -1, 0, 1), Padding = new Thickness(5, 0, 5, 0), MinWidth = 20, Height = 18, CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1) };
             ((TextBlock)cap.Child).HorizontalAlignment = HorizontalAlignment.Center;
             cap.SetResourceReference(Border.BackgroundProperty, "Sub");
             cap.SetResourceReference(Border.BorderBrushProperty, "CardLine");
@@ -497,6 +616,13 @@ static class Ui
         var ring = new Border { Width = 48, Height = 48, CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), Child = new Glyph(icon, 24, "T2"), HorizontalAlignment = HorizontalAlignment.Center };
         ring.SetResourceReference(Border.BackgroundProperty, "Sub");
         ring.SetResourceReference(Border.BorderBrushProperty, "CardLine");
+        return Empty(ring, title, body, actions);
+    }
+
+    /// <summary>The same with something else than an icon above the title, such as an account's badge.</summary>
+    public static StackPanel Empty(FrameworkElement mark, string title, string body, params UIElement?[] actions)
+    {
+        mark.HorizontalAlignment = HorizontalAlignment.Center;
         var heading = Text(title, "Subtitle", wrap: true);
         heading.TextAlignment = TextAlignment.Center;
         var text = Text(body, "Body", "T2", wrap: true);
@@ -504,10 +630,27 @@ static class Ui
         text.MaxWidth = 400;
         var buttons = Line(8, actions);
         buttons.HorizontalAlignment = HorizontalAlignment.Center;
-        var stack = Stack(0, ring, heading.Margin(0, 14), text.Margin(0, 4), buttons.Children.Count > 0 ? buttons.Margin(0, 18) : null);
+        var stack = Stack(0, mark, heading.Margin(0, 14), text.Margin(0, 4), buttons.Children.Count > 0 ? buttons.Margin(0, 18) : null);
         stack.HorizontalAlignment = HorizontalAlignment.Center;
         stack.VerticalAlignment = VerticalAlignment.Center;
         return stack.Margin(24, 40, 24, 40);
+    }
+
+    /// <summary>A thin bar for something that takes a moment. It stands still when the user turned animations off.</summary>
+    public static Border Busy(double width = 160)
+    {
+        var part = new Border { Width = width * 0.4, Height = 4, CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left };
+        part.SetResourceReference(Border.BackgroundProperty, "Acc");
+        var bar = new Border { Child = new RoundClip(2) { Child = part }, Width = width, Height = 4, CornerRadius = new CornerRadius(2) };
+        bar.SetResourceReference(Border.BackgroundProperty, "Track");
+        if (SystemParameters.ClientAreaAnimation)
+        {
+            var move = new TranslateTransform();
+            part.RenderTransform = move;
+            bar.IsVisibleChanged += (_, _) => move.BeginAnimation(TranslateTransform.XProperty,
+                bar.IsVisible ? new DoubleAnimation(-width * 0.4, width, TimeSpan.FromSeconds(1.6)) { RepeatBehavior = RepeatBehavior.Forever } : null);
+        }
+        return bar;
     }
 
     // MARK: Tabs
@@ -537,8 +680,39 @@ sealed class ChoiceView : ContentControl
         DataContextChanged += (_, _) =>
         {
             if (DataContext is not Ui.Choice choice) return;
-            Content = Ui.Line(10, choice.Icon?.Invoke(), new TextBlock { Text = choice.Title, TextTrimming = TextTrimming.CharacterEllipsis });
+            var text = new TextBlock { Text = choice.Title, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+            Content = choice.Icon?.Invoke() is FrameworkElement icon ? Ui.IconText(icon, text) : text;
         };
+    }
+}
+
+/// <summary>What is wrong with a field, in words under it. It goes away as soon as the user changes the field.</summary>
+sealed class FieldError : ContentControl
+{
+    readonly Control[] fields;
+
+    public FieldError(params Control[] fields)
+    {
+        this.fields = fields;
+        Focusable = false;
+        Show(null);
+        foreach (var box in fields.OfType<TextBox>()) box.TextChanged += (_, _) => Show(null);
+    }
+
+    public void Show(string? message)
+    {
+        Content = message == null ? null : Ui.State(message, Tone.Bad);
+        Visibility = message == null ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var box in fields.OfType<TextBox>()) Field.SetError(box, message != null);
+    }
+
+    /// <summary>Shows the message of every check that fails and puts the cursor in the first of them. True when none does.</summary>
+    public static bool Passes(params (FieldError Error, bool Ok, string Message)[] checks)
+    {
+        foreach (var (error, ok, message) in checks) error.Show(ok ? null : message);
+        var wrong = checks.FirstOrDefault(c => !c.Ok).Error;
+        wrong?.fields.FirstOrDefault()?.Focus();
+        return wrong == null;
     }
 }
 
@@ -558,10 +732,18 @@ sealed class Menu : ContextMenu
 {
     public Menu() => SetResourceReference(StyleProperty, typeof(ContextMenu));
 
-    public Menu Item(string title, Action? action, string? icon = null, bool enabled = true, string? keys = null, bool danger = false, bool check = false)
+    /// <param name="detail">A quiet line under the title.</param>
+    public Menu Item(string title, Action? action, string? icon = null, bool enabled = true, string? keys = null, bool danger = false, bool check = false, string? detail = null)
     {
         var item = Make(title, icon, enabled, keys, danger);
         item.IsChecked = check;
+        if (detail != null)
+        {
+            var titles = Ui.Titles(title, detail, "Body", wrap: false).Margin(0, 6, 0, 6);
+            titles.MaxWidth = 360;
+            item.Header = titles;
+            item.Named($"{title}, {detail}");
+        }
         if (action != null) item.Click += (_, e) => { e.Handled = true; action(); };
         Items.Add(item);
         return this;
@@ -573,6 +755,16 @@ sealed class Menu : ContextMenu
         var item = new MenuItem { Header = profile.Name, Icon = new AccountBadge(profile, 18, filled), InputGestureText = keys ?? "", IsEnabled = enabled };
         item.Click += (_, _) => action();
         Items.Add(item);
+        return this;
+    }
+
+    /// <summary>An account whose row opens a menu of its own.</summary>
+    public Menu Account(Profile profile, Action<Menu> fill, string? keys = null, bool enabled = true)
+    {
+        Sub(profile.Name, fill, enabled: enabled);
+        var item = (MenuItem)Items[^1]!;
+        item.Icon = new AccountBadge(profile, 18);
+        item.InputGestureText = keys ?? "";
         return this;
     }
 
@@ -613,8 +805,10 @@ sealed class Menu : ContextMenu
         return item;
     }
 
-    /// <summary>How many Lanes menus are open; pages wait with redrawing until it is none.</summary>
-    public static int OpenCount { get; private set; }
+    static readonly List<ContextMenu> open = [];
+
+    /// <summary>How many Lanes menus are open; pages wait with redrawing until it is none. The menus are asked, because one that goes away with its window never says that it closed.</summary>
+    public static int OpenCount { get { open.RemoveAll(m => !m.IsOpen); return open.Count; } }
     public static event Action? AllClosed;
 
     /// <summary>Opens the menu under a control, its right edges in line when the control is near the window's right.</summary>
@@ -634,10 +828,14 @@ sealed class Menu : ContextMenu
                 var left = At(-side, target.Height - top);
                 var right = At(target.Width - popup.Width + side, target.Height - top);
                 var above = At(target.Width - popup.Width + side, -popup.Height + 20 * dpi.DpiScaleY);
-                return at.ActualWidth <= 40 ? [right, above, left] : [left, right, above];
+                return at.ActualWidth <= 40 || Leaves(at, popup.Width / dpi.DpiScaleX - 2 * 16) ? [right, above, left] : [left, right, above];
             };
         Open(menu);
     }
+
+    /// <summary>Whether something this wide, starting at the control's left edge, would stick out of the window.</summary>
+    static bool Leaves(FrameworkElement at, double width) =>
+        Window.GetWindow(at) is { } window && at.TranslatePoint(new Point(width, 0), window).X > window.ActualWidth - 8;
 
     /// <summary>Opens a menu that belongs to no window, such as the one of the notification area icon.</summary>
     public static void ShowAtPointer(ContextMenu menu)
@@ -648,8 +846,8 @@ sealed class Menu : ContextMenu
 
     static void Open(ContextMenu menu)
     {
-        menu.Opened += (_, _) => OpenCount++;
-        menu.Closed += (_, _) => { OpenCount = Math.Max(0, OpenCount - 1); if (OpenCount == 0) AllClosed?.Invoke(); };
+        menu.Closed += (_, _) => { if (OpenCount == 0) AllClosed?.Invoke(); };
         menu.IsOpen = true;
+        open.Add(menu);
     }
 }

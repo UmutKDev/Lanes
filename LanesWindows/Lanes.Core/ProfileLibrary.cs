@@ -91,6 +91,15 @@ public sealed class ProfileLibrary
 
     public void RemoveScene(string id) => Scenes.RemoveAll(s => s.Id == id);
 
+    public void MoveScene(string id, int newIndex)
+    {
+        var index = Scenes.FindIndex(s => s.Id == id);
+        if (index < 0) throw new ProfileStoreException($"Unknown scene {id}");
+        var scene = Scenes[index];
+        Scenes.RemoveAt(index);
+        Scenes.Insert(Math.Clamp(newIndex, 0, Scenes.Count), scene);
+    }
+
     public void Move(string id, int newIndex)
     {
         var index = Profiles.FindIndex(p => p.Id == id);

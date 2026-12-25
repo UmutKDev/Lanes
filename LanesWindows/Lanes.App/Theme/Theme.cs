@@ -85,6 +85,13 @@ static class Theme
         Application.Current.Resources["TextMenu"] = menu;
     }
 
+    /// <summary>After a change of language: open windows are made again, as after a change of theme.</summary>
+    public static void LanguageChanged()
+    {
+        LoadTextMenu();
+        Changed?.Invoke();
+    }
+
     // MARK: Colours
 
     public static bool SystemPrefersDark() => Personalize("AppsUseLightTheme") == 0;
@@ -127,9 +134,11 @@ static class Theme
     static readonly DependencyProperty KindProperty = DependencyProperty.RegisterAttached("Kind", typeof(WindowKind), typeof(Theme));
 
     /// <summary>Gives a window Lanes' font, colours and frame. Call it first in the constructor.</summary>
-    public static void Prepare(Window window, WindowKind kind)
+    /// <param name="resizes">False for a window with a fixed size, such as the tour. It paints its whole ground and draws its own close button.</param>
+    public static void Prepare(Window window, WindowKind kind, bool resizes = true)
     {
         window.SetValue(KindProperty, kind);
+        if (!resizes) window.ResizeMode = ResizeMode.NoResize;
         window.SetResourceReference(Control.FontFamilyProperty, "UiFont");
         window.FontSize = 13;
         window.SetResourceReference(Control.ForegroundProperty, "T1");
@@ -153,7 +162,7 @@ static class Theme
             CaptionHeight = kind == WindowKind.Main ? 40 : 0,
             CornerRadius = new CornerRadius(0),
             ResizeBorderThickness = window.ResizeMode == ResizeMode.NoResize ? new Thickness(0) : new Thickness(6),
-            UseAeroCaptionButtons = kind == WindowKind.Main && MicaSupported,
+            UseAeroCaptionButtons = kind == WindowKind.Main && resizes && MicaSupported,
         });
         windows.Add(new WeakReference<Window>(window));
         window.SourceInitialized += (_, _) =>

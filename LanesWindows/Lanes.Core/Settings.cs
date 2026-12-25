@@ -25,6 +25,8 @@ public sealed class LanesSettings
     [JsonPropertyName("tracksFrontTime")] public bool TracksFrontTime { get; set; } = true;
     [JsonPropertyName("tracksProjectTime")] public bool TracksProjectTime { get; set; } = true;
     [JsonPropertyName("checksForUpdates")] public bool ChecksForUpdates { get; set; } = true;
+    /// <summary>When GitHub last answered an update check.</summary>
+    [JsonPropertyName("lastUpdateCheck")] public DateTime? LastUpdateCheck { get; set; }
     [JsonPropertyName("finishedTour")] public bool FinishedTour { get; set; }
     [JsonPropertyName("recentFolders")] public RecentFolders RecentFolders { get; set; } = new();
     [JsonPropertyName("sceneLastOpened")] public Dictionary<string, DateTime> SceneLastOpened { get; set; } = new();

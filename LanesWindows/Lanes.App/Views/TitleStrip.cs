@@ -27,7 +27,7 @@ sealed class TitleStrip : Grid
             Children = { new LanesLogo(20), Ui.Text(title, "Group").Margin(10, 0) },
         });
         foreach (var child in Children.OfType<StackPanel>().SelectMany(p => p.Children.OfType<FrameworkElement>())) child.VerticalAlignment = VerticalAlignment.Center;
-        if (!Theme.DrawsCaptionButtons) return;
+        if (!Theme.DrawsCaptionButtons && window.ResizeMode != ResizeMode.NoResize) return;
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
         if (window.ResizeMode != ResizeMode.NoResize)
         {

@@ -7,6 +7,9 @@ sealed partial class AppController
     /// <summary>Set by the single window while it holds accounts; their buttons stay off the taskbar.</summary>
     public Func<Profile, bool>? SingleWindowOwns { get; set; }
 
+    /// <summary>Opens a page of the main window, also while Lanes works in a single window.</summary>
+    public void OpenPage(string page) => ShowPage?.Invoke(page);
+
     bool SingleWindowHidden(Profile profile) => Settings.SingleWindow && SingleWindowOwns?.Invoke(profile) == true;
 }
 

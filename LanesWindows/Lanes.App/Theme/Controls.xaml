@@ -12,6 +12,12 @@
     <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
     <Setter Property="Foreground" Value="{DynamicResource T1}" />
     <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    <Style.Triggers>
+      <!-- A part of a page that is switched off fades with its controls. -->
+      <Trigger Property="IsEnabled" Value="False">
+        <Setter Property="Opacity" Value="0.45" />
+      </Trigger>
+    </Style.Triggers>
   </Style>
   <Style x:Key="Text.Page" TargetType="TextBlock" BasedOn="{StaticResource Text.Base}">
     <Setter Property="FontFamily" Value="{DynamicResource TitleFont}" />
@@ -23,6 +29,11 @@
   <Style x:Key="Text.Tour" TargetType="TextBlock" BasedOn="{StaticResource Text.Page}">
     <Setter Property="FontSize" Value="28" />
     <Setter Property="LineHeight" Value="36" />
+  </Style>
+  <Style x:Key="Text.Intro" TargetType="TextBlock" BasedOn="{StaticResource Text.Base}">
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="LineHeight" Value="22" />
+    <Setter Property="Foreground" Value="{DynamicResource T2}" />
   </Style>
   <Style x:Key="Text.Hero" TargetType="TextBlock" BasedOn="{StaticResource Text.Page}">
     <Setter Property="FontSize" Value="30" />
@@ -540,6 +551,38 @@
     </Setter>
   </Style>
 
+  <!-- The same for several choices: a check box as wide as its row. -->
+  <Style x:Key="CheckRow" TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRingInside}" />
+    <Setter Property="VerticalAlignment" Value="Stretch" />
+    <Setter Property="Padding" Value="16,0" />
+    <Setter Property="MinHeight" Value="40" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="CheckBox">
+          <Border x:Name="bg" Background="Transparent" Padding="{TemplateBinding Padding}">
+            <DockPanel>
+              <Border x:Name="box" Width="18" Height="18" Margin="0,0,12,0" CornerRadius="4" BorderThickness="1" Background="{DynamicResource Field}" BorderBrush="{DynamicResource SwOff}" VerticalAlignment="Center">
+                <Path x:Name="mark" Data="M3.5 8.2 L6.7 11.2 L12.6 4.9" Stroke="{DynamicResource AccT}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Hidden" />
+              </Border>
+              <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="False" />
+            </DockPanel>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="bg" Property="Background" Value="{DynamicResource Hover}" />
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="box" Property="Background" Value="{DynamicResource Acc}" />
+              <Setter TargetName="box" Property="BorderBrush" Value="{DynamicResource Acc}" />
+              <Setter TargetName="mark" Property="Visibility" Value="Visible" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <!-- MARK: Segments, day buttons, tabs, colour swatches -->
   <Style x:Key="Segment" TargetType="RadioButton">
     <Setter Property="Foreground" Value="{DynamicResource T2}" />
@@ -650,6 +693,57 @@
             </Trigger>
             <Trigger Property="IsChecked" Value="True">
               <Setter TargetName="ring" Property="BorderBrush" Value="{DynamicResource T1}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- MARK: Progress -->
+  <Style TargetType="ProgressBar">
+    <Setter Property="Height" Value="4" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ProgressBar">
+          <Grid x:Name="PART_Track">
+            <Border CornerRadius="2" Background="{DynamicResource Track}" />
+            <Border x:Name="PART_Indicator" CornerRadius="2" HorizontalAlignment="Left" Background="{DynamicResource Acc}" />
+            <!-- A window that moves over a full bar, so its way is the same at any width. -->
+            <Border x:Name="moving" CornerRadius="2" Background="{DynamicResource Acc}" Visibility="Collapsed">
+              <Border.OpacityMask>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                  <LinearGradientBrush.RelativeTransform>
+                    <TranslateTransform X="-0.7" />
+                  </LinearGradientBrush.RelativeTransform>
+                  <GradientStop Color="#00000000" Offset="0.35" />
+                  <GradientStop Color="#FF000000" Offset="0.36" />
+                  <GradientStop Color="#FF000000" Offset="0.64" />
+                  <GradientStop Color="#00000000" Offset="0.65" />
+                </LinearGradientBrush>
+              </Border.OpacityMask>
+            </Border>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsIndeterminate" Value="True">
+              <Setter TargetName="PART_Indicator" Property="Visibility" Value="Collapsed" />
+              <Setter TargetName="moving" Property="Visibility" Value="Visible" />
+              <Trigger.EnterActions>
+                <BeginStoryboard x:Name="move">
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="moving" Storyboard.TargetProperty="(UIElement.OpacityMask).(Brush.RelativeTransform).(TranslateTransform.X)"
+                                     From="-0.7" To="0.7" Duration="0:0:1.5" RepeatBehavior="Forever">
+                      <DoubleAnimation.EasingFunction>
+                        <SineEase EasingMode="EaseInOut" />
+                      </DoubleAnimation.EasingFunction>
+                    </DoubleAnimation>
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.EnterActions>
+              <Trigger.ExitActions>
+                <StopStoryboard BeginStoryboardName="move" />
+              </Trigger.ExitActions>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -836,6 +930,27 @@
     </Setter>
   </Style>
 
+  <!-- A drawn window or card that floats over its ground, with the shadow of the menus. -->
+  <Style x:Key="Floating" TargetType="ContentControl">
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ContentControl">
+          <Grid>
+            <Border Background="{DynamicResource Pop}" CornerRadius="8">
+              <Border.Effect>
+                <DropShadowEffect BlurRadius="20" ShadowDepth="6" Direction="270" Opacity="0.22" Color="{DynamicResource ShadowColor}" />
+              </Border.Effect>
+            </Border>
+            <Border Background="{DynamicResource Pop}" BorderBrush="{DynamicResource PopLine}" BorderThickness="1" CornerRadius="8" Padding="{TemplateBinding Padding}">
+              <ContentPresenter />
+            </Border>
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <!-- MARK: Menus -->
   <Style TargetType="ContextMenu">
     <Setter Property="Foreground" Value="{DynamicResource T1}" />
@@ -872,14 +987,14 @@
       <Setter.Value>
         <ControlTemplate TargetType="MenuItem">
           <Grid>
-            <Border x:Name="bg" Background="Transparent" CornerRadius="4" Padding="8,0" Height="32" MinWidth="200">
+            <Border x:Name="bg" Background="Transparent" CornerRadius="4" Padding="8,0" MinHeight="32" MinWidth="200">
               <DockPanel x:Name="row" LastChildFill="True">
                 <Path x:Name="arrow" DockPanel.Dock="Right" Data="M0.5 0.5 L4.5 4.5 L0.5 8.5" Stroke="{DynamicResource T2}" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                       VerticalAlignment="Center" Margin="20,0,4,0" Visibility="Collapsed" />
                 <Path x:Name="check" DockPanel.Dock="Right" Data="M0.5 4.2 L3.5 7 L9 0.8" Stroke="{DynamicResource T1}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                       VerticalAlignment="Center" Margin="20,0,4,0" Visibility="Collapsed" />
                 <TextBlock x:Name="keys" DockPanel.Dock="Right" Text="{TemplateBinding InputGestureText}" FontSize="12" Foreground="{DynamicResource T3}" VerticalAlignment="Center" Margin="28,0,4,0" />
-                <ContentPresenter x:Name="icon" ContentSource="Icon" Width="16" Height="16" Margin="0,0,12,0" VerticalAlignment="Center" />
+                <ContentPresenter x:Name="icon" ContentSource="Icon" Width="18" Height="18" Margin="-1,0,11,0" VerticalAlignment="Center" />
                 <ContentPresenter ContentSource="Header" RecognizesAccessKey="False" VerticalAlignment="Center" />
               </DockPanel>
             </Border>

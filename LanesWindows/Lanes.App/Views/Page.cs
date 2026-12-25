@@ -54,16 +54,19 @@ abstract class LiveView : ContentControl
     {
         pending = false;
         retry?.Stop();
-        var offsets = Find<ScrollViewer>(this).Where(s => s.TemplatedParent == null).Select(s => s.VerticalOffset).ToList();
+        var offsets = Scrollers().Select(s => s.VerticalOffset).ToList();
         var focus = FocusPath();
         Content = Build();
         if (offsets.Any(o => o > 0))
         {
             UpdateLayout();
-            foreach (var (viewer, offset) in Find<ScrollViewer>(this).Where(s => s.TemplatedParent == null).Zip(offsets)) viewer.ScrollToVerticalOffset(offset);
+            foreach (var (viewer, offset) in Scrollers().Zip(offsets)) viewer.ScrollToVerticalOffset(offset);
         }
         if (focus != null) Dispatcher.BeginInvoke(DispatcherPriority.Input, () => Focus(focus));
     }
+
+    /// <summary>What the user can scroll: the page's own viewers and those of lists, but not the ones inside text fields.</summary>
+    IEnumerable<ScrollViewer> Scrollers() => Find<ScrollViewer>(this).Where(s => s.TemplatedParent is null or ListBox);
 
     /// <summary>Runs a change whose result the control already shows, such as a switch, without building again.</summary>
     protected void Quietly(Action change)

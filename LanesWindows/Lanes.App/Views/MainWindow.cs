@@ -65,8 +65,9 @@ sealed class MainWindow : Window
         minute.Tick += (_, _) => { if (IsVisible) RefreshAll(); };
         minute.Start();
         controller.Changed += RefreshAll;
+        Updater.Changed += RefreshAll;
         Theme.Changed += Restyle;
-        Closed += (_, _) => { minute.Stop(); controller.Changed -= RefreshAll; Theme.Changed -= Restyle; };
+        Closed += (_, _) => { minute.Stop(); controller.Changed -= RefreshAll; Updater.Changed -= RefreshAll; Theme.Changed -= Restyle; };
         ShowPage("overview");
     }
 
@@ -179,44 +180,22 @@ sealed class MainWindow : Window
             menu.Item(running ? L.T("BringForward") : L.T("Open"), () => Controller.Open(account), "window");
             menu.Item("Claude Code", () => Controller.OpenClaudeCode(account), "terminal");
         }
-        menu.Sub(L.S("Claude Code klasörü", "Claude Code folder"), folders =>
-        {
-            foreach (var path in Controller.Settings.RecentFolders.Paths.Where(account.AllowsFolder))
-                folders.Item(WindowsPath.FileName(path), () => Controller.OpenClaudeCode(account, path), "folder");
-            if (folders.Items.Count > 0) folders.Line();
-            folders.Item(L.S("Klasör seç…", "Choose a folder…"), () =>
-            {
-                var dialog = new Microsoft.Win32.OpenFolderDialog { InitialDirectory = account.DefaultProjectFolder ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) };
-                if (dialog.ShowDialog(this) == true) Controller.OpenClaudeCode(account, dialog.FolderName);
-            }, "folderOpen");
-        }, "folder");
+        menu.Folders(Controller, account, this);
         menu.Line();
         if (PageKey != "account:" + account.Id) menu.Item(L.S("Hesap sayfası", "Account page"), () => ShowPage("account:" + account.Id), "person");
         menu.Item(L.T("OpenFolder"), () => Controller.ShowFolder(account), "folderOpen");
-        if (!account.IsDefault) menu.Sub(L.S("Limite takıldı", "Hit its limit"), rest => FillRestMenu(rest, account), "moon");
+        menu.Rest(Controller, account);
         menu.Line();
         menu.Item(L.T("MoveUp"), () => Controller.Move(account, -1), "up", index > 0);
         menu.Item(L.T("MoveDown"), () => Controller.Move(account, 1), "down", index < active.Count - 1);
         if (running || !account.IsDefault) menu.Line();
-        if (running) menu.Item(L.S("Claude'dan çık", "Quit Claude"), () => Controller.Quit(account), "exit");
+        if (running) menu.Quit(Controller, account);
         if (!account.IsDefault)
         {
             menu.Item(L.S("Arşivle", "Archive"), () => Controller.SetArchived(account, true), "archive");
             menu.Item(L.T("Delete"), () => DeleteAccount(account), "trash", danger: true);
         }
         return menu;
-    }
-
-    /// <summary>How long the account rests after it hit its Claude limit, each choice with the time it ends.</summary>
-    public void FillRestMenu(Menu menu, Profile account)
-    {
-        menu.Caption(L.S("Dinlensin", "Rest for"));
-        foreach (var hours in LimitWatch.PresetHours)
-        {
-            var title = hours == 24 ? L.S("1 gün", "1 day") : Format.Amount(hours * 60);
-            menu.Item(title, () => Controller.Rest(account, hours), keys: Format.Until(LimitWatch.Until(hours, DateTimeOffset.Now)));
-        }
-        if (account.IsResting(DateTimeOffset.Now)) menu.Line().Item(L.S("Dinlenmeyi bitir", "End the rest"), () => Controller.Rest(account, null), "sun");
     }
 
     public void DeleteAccount(Profile account)

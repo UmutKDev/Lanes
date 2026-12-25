@@ -76,6 +76,15 @@ public class LinkTests
         Assert.False(w.Contains(new DateTime(2026, 12, 25, 12, 0, 0)));
     }
 
+    [Theory]
+    [InlineData("slack.exe", "slack.exe")]
+    [InlineData("  Slack , outlook.exe;", "slack.exe|outlook.exe")]
+    [InlineData("slack.exe Outlook.EXE", "slack.exe|outlook.exe")]
+    [InlineData(@"""C:\Program Files\Mozilla Firefox\firefox.exe""", "firefox.exe")]
+    [InlineData("SLACK.EXE, slack", "slack.exe")]
+    [InlineData(" , ", "")]
+    public void ReadsTypedPrograms(string typed, string expected) => Assert.Equal(expected, string.Join('|', LinkRule.ReadPrograms(typed)));
+
     [Fact]
     public void PruneDropsDeletedTargets()
     {
@@ -108,6 +117,43 @@ public class SceneAndLimitTests
         Assert.Equal(6, CoreText.Weekday(friday));
         var s = new SceneSchedule { MinuteOfDay = 60, Weekdays = [2] };
         Assert.Null(s.Occurrence(friday));
+    }
+
+    [Fact]
+    public void ScheduleKnowsItsNextTime()
+    {
+        var friday = new DateTime(2026, 12, 25);
+        var daily = new SceneSchedule { MinuteOfDay = 9 * 60 };
+        Assert.Equal(friday.AddHours(9), daily.Next(friday.AddHours(8)));
+        Assert.Equal(friday.AddDays(1).AddHours(9), daily.Next(friday.AddHours(9)));
+        var weekdays = new SceneSchedule { MinuteOfDay = 9 * 60, Weekdays = [2, 3, 4, 5, 6] };
+        Assert.Equal(friday.AddDays(3).AddHours(9), weekdays.Next(friday.AddHours(10)));
+        var fridays = new SceneSchedule { MinuteOfDay = 9 * 60, Weekdays = [6] };
+        Assert.Equal(friday.AddDays(7).AddHours(9), fridays.Next(friday.AddHours(10)));
+    }
+
+    [Fact]
+    public void ScenesMoveWithinTheirList()
+    {
+        var lib = new ProfileLibrary();
+        foreach (var id in new[] { "a", "b", "c" }) lib.AddScene(new ProfileScene { Id = id });
+        lib.MoveScene("c", 0);
+        Assert.Equal(["c", "a", "b"], lib.Scenes.Select(s => s.Id));
+        lib.MoveScene("c", 9);
+        Assert.Equal(["a", "b", "c"], lib.Scenes.Select(s => s.Id));
+        Assert.Throws<ProfileStoreException>(() => lib.MoveScene("x", 0));
+    }
+
+    [Fact]
+    public void SceneCopyKeepsUnknownFieldsAndIsIndependent()
+    {
+        var scene = JsonSerializer.Deserialize<ProfileScene>("""{"id":"s","name":"Sabah","profileIDs":["a"],"later":{"x":1},"schedule":{"minuteOfDay":540,"weekdays":[2]}}""", ProfileJson.Options)!;
+        var copy = scene.Clone();
+        copy.ProfileIds.Add("b");
+        copy.Schedule!.Weekdays.Clear();
+        Assert.Equal(["a"], scene.ProfileIds);
+        Assert.Equal([2], scene.Schedule!.Weekdays);
+        Assert.Contains("\"later\"", JsonSerializer.Serialize(copy, ProfileJson.Options));
     }
 
     [Fact]
@@ -193,6 +239,19 @@ public class TimeAndSearchTests
         Assert.Null(FuzzyMatch.Score("xyz", "Müşteri"));
         Assert.True(FuzzyMatch.Score("mus", "Müşteri") > FuzzyMatch.Score("mus", "Ana müşteriler sayfası"));
     }
+
+    [Theory]
+    [InlineData("müş", "Müşteri", "0,1,2")]
+    [InlineData("mus", "Eski müşteri", "5,6,7")]
+    [InlineData("isl", "\U0001F600 \u0130\u015Fler", "3,4,5")]
+    [InlineData("os", "odeme-servisi", "0,6")]
+    [InlineData("katalog iş", "İş, katalog", "0,1,4,5,6,7,8,9,10")]
+    [InlineData("xyz", "Müşteri", "")]
+    public void FuzzyFindsTheLetters(string query, string text, string expected) =>
+        Assert.Equal(expected, string.Join(',', FuzzyMatch.Positions(query, text)));
+
+    [Fact]
+    public void WholePiecesOnlyWhenNotLoose() => Assert.Empty(FuzzyMatch.Positions("os", "odeme-servisi", loose: false));
 
     [Fact]
     public void ShortcutsNeedModifierExceptFunctionKeys()
