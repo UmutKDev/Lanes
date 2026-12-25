@@ -109,7 +109,8 @@ sealed partial class AppController
         ProjectTime = Json.LoadOrNew<ProjectTimeLog>(DataFile("project-time.json"));
         LinkLog = LinkLog.Load(DataFile("link-log.json"), DateTimeOffset.Now);
         Moves = Json.LoadOrNew<SessionMoveLog>(DataFile("session-moves.json"));
-        Installation = Demo != null ? new ClaudeInstallation.Standard(@"C:\Users\demo\AppData\Local\AnthropicClaude\claude.exe") : ClaudeProcesses.DetectInstallation();
+        FindClaude();
+        LookWhereLinksGo();
         Directory.CreateDirectory(ClaudeCodeHooks.EventsFolder(Paths));
         if (sideEffects)
         {
@@ -215,8 +216,18 @@ sealed partial class AppController
 
     public void RecheckInstallation()
     {
-        if (Demo == null) Installation = ClaudeProcesses.DetectInstallation();
+        FindClaude();
         Changed?.Invoke();
+    }
+
+    /// <summary>Looks where Claude is now. An update of the package moves it, and it can come and go while Lanes runs.</summary>
+    /// <returns>Whether it isn't where it was.</returns>
+    bool FindClaude()
+    {
+        var before = Installation;
+        Installation = Demo != null ? new ClaudeInstallation.Standard(@"C:\Users\demo\AppData\Local\AnthropicClaude\claude.exe") : ClaudeProcesses.DetectInstallation();
+        Paths.ClaudePackageFamily = (Installation as ClaudeInstallation.Standard)?.PackageFamily;
+        return Installation != before;
     }
 
     /// <summary>What the health page asks for: looks for Claude again, and repeats what Lanes registers with Windows and the browsers.</summary>
@@ -228,19 +239,16 @@ sealed partial class AppController
 
     DateTime toldMissing;
 
-    /// <summary>Whether Claude can be started. When it can't, Lanes looks again and then says what is missing, once for a scene with several accounts.</summary>
+    /// <summary>Whether Claude can be started. When it can't, Lanes says what is missing, once for a scene with several accounts.</summary>
     /// <param name="first">What didn't happen because of it, as a sentence.</param>
     bool HasClaude(string? first = null)
     {
-        if (Installation is ClaudeInstallation.Standard) return true;
-        RecheckInstallation();
+        if (FindClaude()) Changed?.Invoke();
         if (Installation is ClaudeInstallation.Standard) return true;
         if (first == null && DateTime.Now - toldMissing < TimeSpan.FromSeconds(10)) return false;
         toldMissing = DateTime.Now;
-        var store = Installation is ClaudeInstallation.StorePackage;
-        var what = store ? L.S("Store sürümünü kaldır, sonra Claude'u claude.ai/download adresinden kur.", "Uninstall the Store version, then install Claude from claude.ai/download.")
-            : L.S("Claude'un Windows sürümünü claude.ai/download adresinden kur.", "Install Claude for Windows from claude.ai/download.");
-        Notify?.Invoke(L.T(store ? "StoreTitle" : "ClaudeMissingTitle"), first == null ? what : first + " " + what, () => ShowPage?.Invoke("overview"));
+        var what = L.S("Claude'un Windows sürümünü claude.ai/download adresinden kur.", "Install Claude for Windows from claude.ai/download.");
+        Notify?.Invoke(L.T("ClaudeMissingTitle"), first == null ? what : first + " " + what, () => ShowPage?.Invoke("overview"));
         return false;
     }
 
@@ -256,6 +264,7 @@ sealed partial class AppController
     {
         NoticeGap();
         ReadHeldList();
+        if (FindClaude()) Changed?.Invoke();
         Refresh();
         if (!sideEffects) return;
         KeepClaudeLinks();
@@ -398,7 +407,7 @@ sealed partial class AppController
         Settings.LinkRules.Prune(Library.Profiles.Select(p => p.Id).ToHashSet());
         Settings.Shortcuts.Prune(Library.Profiles.Select(p => p.Id).ToHashSet(), Library.Scenes.Select(s => s.Id).ToHashSet());
         SaveSettings();
-        foreach (var dir in new[] { Paths.DesktopDataDirectory(profile), Paths.ProfileDirectory(profile.Id) }.OfType<string>())
+        foreach (var dir in new[] { Paths.DesktopDataDirectory(profile), Paths.ProfileDirectory(profile.Id) }.OfType<string>().Concat(Paths.PackageFolders(profile)))
         {
             if (!Directory.Exists(dir)) continue;
             try
@@ -543,7 +552,11 @@ sealed partial class AppController
         try { StartupEntry.Set(Settings.StartsWithWindows); } catch (Exception e) { Trace.WriteLine(e.Message); }
         if (!Settings.LinkRoutingEnabled)
         {
-            try { ProtocolRegistry.ReturnClaudeLinks(Settings.ClaudeLinkCommand, (Installation as ClaudeInstallation.Standard)?.LauncherPath); }
+            try
+            {
+                ReturnClaudeLinks();
+                ProtocolRegistry.WithdrawOffer();
+            }
             catch (Exception e) { Trace.WriteLine(e.Message); }
         }
         KeepClaudeLinks();

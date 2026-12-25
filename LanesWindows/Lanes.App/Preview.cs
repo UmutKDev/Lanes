@@ -23,6 +23,7 @@ static class Preview
         public HashSet<string> Folders { get; } = new(StringComparer.OrdinalIgnoreCase);
         public List<(BrowserHost.Browser Browser, BrowserRegistration.State State)> Browsers { get; set; } = [];
         public bool LacksHelper { get; set; }
+        public bool LinksNeedChoice { get; set; }
     }
 
     /// <param name="Prepare">Brings the window to what the picture should show, such as a page or an open menu.</param>
@@ -138,6 +139,8 @@ static class Preview
         yield return With("health-problems", "health",
             () => { Taken(true); full.Edit(work.Id, p => p.ExpectedEmailDomains = ["norda.com.tr"]); full.Demo.Browsers = [browsers[0], (browsers[1].Browser, BrowserRegistration.State.Outdated)]; },
             () => { Taken(false); full.Edit(work.Id, p => p.ExpectedEmailDomains = ["norda.example"]); full.Demo.Browsers = browsers; });
+        yield return With("links-choose", "links", () => full.Demo.LinksNeedChoice = true, () => full.Demo.LinksNeedChoice = false);
+        yield return With("health-links", "health", () => full.Demo.LinksNeedChoice = true, () => full.Demo.LinksNeedChoice = false);
         void Extension(bool on) => full.Settings.BrowserHostEnabled = full.Settings.DoneNotifications = full.Settings.WaitingNotifications = on;
         yield return With("integrations-off", "integrations", () => Extension(false), () => Extension(true));
         yield return With("integrations-trouble", "integrations",

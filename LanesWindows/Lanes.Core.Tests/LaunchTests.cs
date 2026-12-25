@@ -75,13 +75,56 @@ public class LaunchTests
     public void DetectsTheInstallation()
     {
         var local = @"C:\Users\u\AppData\Local";
-        var standard = ClaudeInstallation.Detect(local, p => p == local + @"\AnthropicClaude\claude.exe", _ => []);
-        Assert.Equal(new ClaudeInstallation.Standard(local + @"\AnthropicClaude\claude.exe"), standard);
+        var older = ClaudeInstallation.Detect(local, p => p == local + @"\AnthropicClaude\claude.exe", _ => null);
+        Assert.Equal(new ClaudeInstallation.Standard(local + @"\AnthropicClaude\claude.exe"), older);
 
-        var store = ClaudeInstallation.Detect(local, _ => false, _ => [local + @"\Packages\Microsoft.Foo", local + @"\Packages\Claude_pzs8sxrjxfjjc"]);
-        Assert.IsType<ClaudeInstallation.StorePackage>(store);
+        Assert.IsType<ClaudeInstallation.Missing>(ClaudeInstallation.Detect(local, _ => false, _ => null));
+    }
 
-        Assert.IsType<ClaudeInstallation.Missing>(ClaudeInstallation.Detect(local, _ => false, _ => []));
+    [Theory]
+    [InlineData("Claude_pzs8sxrjxfjjc", @"C:\Program Files\WindowsApps\Claude_20.3155.1.0_x64__pzs8sxrjxfjjc")]
+    [InlineData("AnthropicPBC.Claude_fnn82j28hfe8t", @"D:\WindowsApps\AnthropicPBC.Claude_20.3155.1.0_x64__fnn82j28hfe8t")]
+    public void DetectsThePackages(string family, string folder)
+    {
+        foreach (var olderToo in new[] { false, true })
+            Assert.Equal(new ClaudeInstallation.Standard(folder + @"\app\Claude.exe", family),
+                ClaudeInstallation.Detect(@"C:\Users\u\AppData\Local", _ => olderToo, f => f == family ? folder : null));
+        Assert.True(new ClaudeProcess(1, "x", folder + @"\app\Claude.exe").IsDesktopApp);
+        // Claude Code, which the packaged app keeps in its own folder.
+        Assert.False(new ClaudeProcess(1, "x", $@"C:\Users\u\AppData\Local\Packages\{family}\LocalCache\Roaming\Claude\claude-code\2.1.0\claude.exe").IsDesktopApp);
+    }
+
+    [Fact]
+    public void FindsTheFilesOfThePackage()
+    {
+        const string family = "Claude_pzs8sxrjxfjjc", id = "Claude-Lanes-11111111-2222-3333-4444-555555555555";
+        const string local = @"C:\Users\u\AppData\Local", roaming = @"C:\Users\u\AppData\Roaming", copies = local + @"\Packages\" + family + @"\LocalCache\Roaming\";
+        var (library, main, work) = Library();
+        var there = new HashSet<string>();
+        var paths = Paths with { FileExists = there.Contains, ClaudePackageFamily = family };
+
+        Assert.Equal(roaming + @"\Claude", paths.EffectiveDesktopDataDirectory(main));
+        Assert.Equal(roaming + @"\" + id, paths.EffectiveDesktopDataDirectory(work));
+
+        there.Add(copies + @"Claude\config.json");
+        Assert.Equal(copies + "Claude", paths.EffectiveDesktopDataDirectory(main));
+        there.Add(local + @"\Claude-Data\" + family + @"\config.json");
+        Assert.Equal(local + @"\Claude-Data\" + family, paths.EffectiveDesktopDataDirectory(main));
+        Assert.Equal(roaming + @"\" + id, paths.EffectiveDesktopDataDirectory(work));
+        there.Add(copies + id + @"\config.json");
+        Assert.Equal(copies + id, paths.EffectiveDesktopDataDirectory(work));
+
+        // Wherever the files are, Claude is started with the folder's name and found by it.
+        var exe = @"C:\Program Files\WindowsApps\Claude_20.3155.1.0_x64__pzs8sxrjxfjjc\app\Claude.exe";
+        var running = ClaudeInstances.Match([new(10, $"\"{exe}\"", exe), new(11, $"\"{exe}\" --user-data-dir={roaming}\\{id}", exe)], library, paths);
+        Assert.Equal([(main.Id, 10), (work.Id, 11)], running.Select(r => (r.ProfileId, r.Pid)));
+
+        // The older installer has only the named folders.
+        Assert.Equal(roaming + @"\Claude", (paths with { ClaudePackageFamily = null }).EffectiveDesktopDataDirectory(main));
+
+        Assert.Equal([copies + id, local + @"\Packages\" + family + @"\LocalCache\Local\" + id], paths.PackageFolders(work));
+        Assert.Empty(paths.PackageFolders(main));
+        Assert.Empty(Paths.PackageFolders(work));
     }
 
     [Theory]

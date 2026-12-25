@@ -8,171 +8,125 @@ permissions:
 jobs:
   probe:
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 25
     steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+      - name: Publish
+        shell: pwsh
+        run: dotnet publish LanesWindows/Lanes.App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o out/win-x64
       - name: Probe
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Continue'
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $ErrorActionPreference = 'Continue'; $ProgressPreference = 'SilentlyContinue'
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
           $pictures = "$env:RUNNER_TEMP\probe"; New-Item -ItemType Directory -Force $pictures | Out-Null
           Add-Type -TypeDefinition @'
-          using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
+          using System; using System.Text; using System.Runtime.InteropServices;
           public static class P {
-            [ComImport, Guid("2e941141-7f97-4756-ba1d-9decde894a3d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-            interface IApplicationActivationManager {
-              [PreserveSig] int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string id, [MarshalAs(UnmanagedType.LPWStr)] string args, int options, out uint pid);
-              int ActivateForFile(string a, IntPtr b, string c, out uint pid); int ActivateForProtocol(string a, IntPtr b, out uint pid);
-            }
-            [ComImport, Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C")] class Manager { }
-            public static string Activate(string id, string args) { uint pid; int hr = ((IApplicationActivationManager)new Manager()).ActivateApplication(id, args, 0, out pid); return "hr=0x" + hr.ToString("x") + " pid=" + pid; }
             [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)] static extern int AssocQueryStringW(int flags, int str, string assoc, string extra, StringBuilder o, ref int n);
-            public static string Assoc(string scheme, int what) { var b = new StringBuilder(2048); int n = 2048; int hr = AssocQueryStringW(0x1000, what, scheme, null, b, ref n); return hr == 0 ? b.ToString() : "hr=0x" + hr.ToString("x"); }
-            [StructLayout(LayoutKind.Sequential)] struct PBI { public IntPtr a; public IntPtr peb; public IntPtr c; public IntPtr d; public IntPtr e; public IntPtr f; }
-            [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(IntPtr h, int c, ref PBI p, int n, out int r);
-            [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(int a, bool i, int pid);
-            [DllImport("kernel32.dll")] static extern bool ReadProcessMemory(IntPtr h, IntPtr a, byte[] b, IntPtr n, out IntPtr r);
-            static IntPtr Ptr(IntPtr h, long a) { var b = new byte[8]; IntPtr r; ReadProcessMemory(h, (IntPtr)a, b, (IntPtr)8, out r); return (IntPtr)BitConverter.ToInt64(b, 0); }
-            public static string Env(int pid, string name) {
-              var h = OpenProcess(0x410, false, pid); var p = new PBI(); int x; NtQueryInformationProcess(h, 0, ref p, Marshal.SizeOf(p), out x);
-              var pp = Ptr(h, (long)p.peb + 0x20); var env = Ptr(h, (long)pp + 0x80); long size = (long)Ptr(h, (long)pp + 0x3F0);
-              if (size <= 0 || size > 1000000) return "?"; var b = new byte[size]; IntPtr r; ReadProcessMemory(h, env, b, (IntPtr)size, out r);
-              foreach (var s in Encoding.Unicode.GetString(b).Split('\0')) if (s.StartsWith(name + "=", StringComparison.OrdinalIgnoreCase)) return s; return "(not set)";
-            }
-            [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetPackageFullName(IntPtr h, ref int n, StringBuilder b);
-            [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetApplicationUserModelId(IntPtr h, ref int n, StringBuilder b);
-            public static string Package(int pid) { var h = OpenProcess(0x1000, false, pid); var b = new StringBuilder(512); int n = 512; int e = GetPackageFullName(h, ref n, b); var c = new StringBuilder(512); n = 512; int f = GetApplicationUserModelId(h, ref n, c); return (e == 0 ? b.ToString() : "no package " + e) + " | " + (f == 0 ? c.ToString() : "no aumid " + f); }
-            delegate bool W(IntPtr h, IntPtr l); [DllImport("user32.dll")] static extern bool EnumWindows(W w, IntPtr l); [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h, out int pid); [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder b, int n);
-            [StructLayout(LayoutKind.Sequential, Pack = 4)] struct Key { public Guid g; public int id; } [StructLayout(LayoutKind.Sequential)] struct Var { public short t; public short a, b, c; public IntPtr p; public IntPtr q; }
-            [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface Store { int GetCount(out int n); int GetAt(int i, out Key k); [PreserveSig] int GetValue(ref Key k, out Var v); [PreserveSig] int SetValue(ref Key k, ref Var v); [PreserveSig] int Commit(); }
-            [DllImport("shell32.dll")] static extern int SHGetPropertyStoreForWindow(IntPtr h, ref Guid g, out Store s);
-            static Key Aumid = new Key { g = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), id = 5 };
-            public static string Windows(int pid, string stamp) {
-              var o = new StringBuilder(); EnumWindows((h, l) => { int p; GetWindowThreadProcessId(h, out p); if (p != pid || !IsWindowVisible(h)) return true;
-                var t = new StringBuilder(200); GetWindowText(h, t, 200); var g = new Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"); Store s; SHGetPropertyStoreForWindow(h, ref g, out s); Var v; s.GetValue(ref Aumid, out v);
-                o.Append("['" + t + "' aumid=" + (v.t == 31 ? Marshal.PtrToStringUni(v.p) : "none"));
-                if (stamp != null) { var w = new Var { t = 31, p = Marshal.StringToCoTaskMemUni(stamp) }; o.Append(" stamped hr=0x" + s.SetValue(ref Aumid, ref w).ToString("x")); s.Commit(); }
-                o.Append("]"); return true; }, IntPtr.Zero); return o.ToString(); }
+            public static string Assoc(int what) { var b = new StringBuilder(2048); int n = 2048; int hr = AssocQueryStringW(0x1000, what, "claude", null, b, ref n); return hr == 0 ? b.ToString() : "hr=0x" + hr.ToString("x"); }
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+            [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] static extern void mouse_event(int f, int x, int y, int d, IntPtr e);
+            public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(200); mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero); }
           }
           '@
-          function Picture($name) { $a = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object System.Drawing.Bitmap $a.Width, $a.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$pictures\$name.png") }
-          function Mains { Get-CimInstance Win32_Process -Filter "Name='claude.exe'" | Where-Object { $_.CommandLine -notmatch '--type=' } }
-          function Report($title, $stamp) {
-            "### $title"
-            foreach ($m in Mains) { "  pid $($m.ProcessId) parent $($m.ParentProcessId) $($m.CommandLine)"; "     path $($m.ExecutablePath)"; "     $([P]::Package($m.ProcessId))"; "     env $([P]::Env($m.ProcessId, 'LANES_PROBE')) $([P]::Env($m.ProcessId, 'CLAUDE_CONFIG_DIR'))"; "     windows $([P]::Windows($m.ProcessId, $null))" }
+          $any = [System.Windows.Automation.Condition]::TrueCondition
+          $desktop = [System.Windows.Automation.AutomationElement]::RootElement
+          function Picture($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$pictures\$name.png"); $g.Dispose(); $i.Dispose()
           }
-          function Folder($name) {
-            foreach ($d in "$env:APPDATA\$name", "$env:LOCALAPPDATA\$name", "$env:LOCALAPPDATA\Packages\$family\LocalCache\Roaming\$name", "$env:LOCALAPPDATA\Packages\$family\LocalCache\Local\$name") { "  $(if (Test-Path $d) { "YES $((Get-ChildItem $d -Force -ErrorAction SilentlyContinue).Count) entries" } else { 'no ' })  $d" }
-          }
-          function StopAll { Get-Process claude -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3 }
-
-          "Windows $([Environment]::OSVersion.Version)"
-          $latest = Invoke-RestMethod https://downloads.claude.ai/releases/win32/x64/.latest
-          "Claude $($latest.version)"
-          Invoke-WebRequest "https://downloads.claude.ai/releases/win32/x64/$($latest.version)/Claude-$($latest.hash).msix" -OutFile claude.msix
-          Add-AppxPackage claude.msix 2>&1 | Out-String
-          $pkg = Get-AppxPackage Claude; $pkg | Format-List Name, PackageFullName, PackageFamilyName, InstallLocation, SignatureKind, Status | Out-String
-          $family = $pkg.PackageFamilyName
-          $alias = "$env:LOCALAPPDATA\Microsoft\WindowsApps\claude-desktop.exe"
-          "alias $(Test-Path $alias)"
-          "scheme claude: command=$([P]::Assoc('claude', 1)) exe=$([P]::Assoc('claude', 2)) progid=$([P]::Assoc('claude', 20)) aumid=$([P]::Assoc('claude', 21))"
-          Get-ItemProperty 'HKCU:\Software\Classes\claude\shell\open\command' -ErrorAction SilentlyContinue | Out-String
-
-          Add-Type -TypeDefinition @'
-          using System; using System.Runtime.InteropServices;
-          public static class Q {
-            [DllImport("shell32.dll")] public static extern void SHChangeNotify(int e, int f, IntPtr a, IntPtr b);
-            [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Info { public string file; public string cls; public int flags; }
-            [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHOpenWithDialog(IntPtr h, ref Info i);
-            public static string Ask(string scheme, int flags) { var i = new Info { file = scheme, cls = null, flags = flags }; return "hr=0x" + SHOpenWithDialog(IntPtr.Zero, ref i).ToString("x"); }
-          }
-          '@
-          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-          function Tree($d, $depth) { if (Test-Path $d) { "  YES $d"; Get-ChildItem $d -Force -Recurse -Depth $depth -ErrorAction SilentlyContinue | Select-Object -First 45 | ForEach-Object { "      $($_.FullName.Substring($d.Length))" } } else { "  no  $d" } }
-          function Say($m) { "$m"; "  $([P]::Assoc('claude', 20)) | command $([P]::Assoc('claude', 1)) | $([P]::Assoc('claude', 21))" }
-          function Screen($name) {
-            Picture $name
-            foreach ($w in [System.Windows.Automation.AutomationElement]::RootElement.FindAll('Children', [System.Windows.Automation.Condition]::TrueCondition)) {
+          function Say($m) { "$m"; "  owner $([P]::Assoc(20)) | command $([P]::Assoc(1)) | $([P]::Assoc(21))"; "  UserChoice: $((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\claude\UserChoice' -ErrorAction SilentlyContinue).ProgId) $((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\claude\UserChoiceLatest\ProgId' -ErrorAction SilentlyContinue).ProgId)" }
+          function Mains { Get-CimInstance Win32_Process -Filter "Name='claude.exe'" | Where-Object { $_.CommandLine -notmatch '--type=' } | ForEach-Object { "  pid $($_.ProcessId) parent $($_.ParentProcessId) $($_.CommandLine)" } }
+          function Dump($pattern) {
+            foreach ($w in $desktop.FindAll('Children', $any)) {
               $o = Get-Process -Id $w.Current.ProcessId -ErrorAction SilentlyContinue
               "  window '$($w.Current.Name)' class $($w.Current.ClassName) of $($o.ProcessName)"
-              if ($o.ProcessName -match 'OpenWith|SystemSettings|ApplicationFrameHost|explorer' -and $w.Current.ClassName -notmatch 'Tray|Progman') {
-                foreach ($e in $w.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition)) { if ($e.Current.Name) { "      [$($e.Current.ControlType.ProgrammaticName -replace 'ControlType.')] $($e.Current.Name)" } }
+              if ($o.ProcessName -match $pattern -and $w.Current.ClassName -notmatch 'Tray|Progman') {
+                foreach ($e in $w.FindAll('Descendants', $any)) { if ($e.Current.Name) { "      [$($e.Current.ControlType.ProgrammaticName -replace 'ControlType.')] $($e.Current.Name) $($e.Current.AutomationId)" } }
               }
             }
           }
-          $exe = "$($pkg.InstallLocation)\app\Claude.exe"
-          function Launch($folder, $more) {
-            $i = New-Object System.Diagnostics.ProcessStartInfo $exe; $i.UseShellExecute = $false; $i.WorkingDirectory = Split-Path $exe
-            if ($folder) { $i.ArgumentList.Add("--user-data-dir=$folder") }; if ($more) { $i.ArgumentList.Add($more) }
-            [System.Diagnostics.Process]::Start($i).Id
+          function Find($pattern, $type) {
+            foreach ($w in $desktop.FindAll('Children', $any)) {
+              $o = Get-Process -Id $w.Current.ProcessId -ErrorAction SilentlyContinue
+              if ($o.ProcessName -notmatch 'SystemSettings|ApplicationFrameHost|OpenWith') { continue }
+              foreach ($e in $w.FindAll('Descendants', $any)) { if ($e.Current.Name -match $pattern -and $e.Current.ControlType.ProgrammaticName -match $type) { return $e } }
+            }
+          }
+          function Press($e) {
+            if (-not $e) { '  not there'; return }
+            "  pressing [$($e.Current.ControlType.ProgrammaticName)] $($e.Current.Name)"
+            $p = $null
+            if ($e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$p)) { $p.Invoke() }
+            elseif ($e.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$p)) { $p.Select() }
+            else { $r = $e.Current.BoundingRectangle; [P]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)) }
           }
 
-          "=== 1. the folder is there before the first start"
-          New-Item -ItemType Directory "$env:APPDATA\Claude-Lanes-made" | Out-Null
-          Launch "$env:APPDATA\Claude-Lanes-made"; Start-Sleep 25
-          Folder 'Claude-Lanes-made'; Tree "$env:APPDATA\Claude-Lanes-made" 0; Tree "$env:LOCALAPPDATA\Packages\$family\LocalCache\Roaming" 1
+          # The terminal of the runner lies over everything.
+          foreach ($t in Get-Process WindowsTerminal -ErrorAction SilentlyContinue) { [void][P]::ShowWindow($t.MainWindowHandle, 6) }
 
-          "=== 2. the main account"
-          Launch $null; Start-Sleep 25
-          Report 'both'; Tree "$env:LOCALAPPDATA\Claude-Data" 1; Tree "$env:APPDATA\Claude" 0; Tree "$env:LOCALAPPDATA\Packages\$family\LocalCache\Roaming\Claude" 0
+          $from = 'https://downloads.claude.ai/releases/win32/x64'; $latest = Invoke-RestMethod "$from/.latest"
+          Invoke-WebRequest "$from/$($latest.version)/Claude-$($latest.hash).msix" -OutFile "$env:RUNNER_TEMP\claude.msix"; Add-AppxPackage "$env:RUNNER_TEMP\claude.msix"
+          (Get-AppxPackage Claude).PackageFullName
+          $exe = (Resolve-Path out/win-x64/Lanes.exe).Path; $root = "$env:LOCALAPPDATA\Lanes"
 
-          "=== 3. a link for each, both are running"
-          Launch "$env:APPDATA\Claude-Lanes-made" 'claude://claude.ai/new'; Start-Sleep 8; Launch $null 'claude://claude.ai/new'; Start-Sleep 8
-          Report 'after the links'
-          Get-ChildItem "$env:LOCALAPPDATA\Claude*", "$env:LOCALAPPDATA\Packages\$family\LocalCache" -Recurse -Filter main.log -ErrorAction SilentlyContinue | ForEach-Object { "  log $($_.FullName)"; Select-String -Path $_.FullName -Pattern 'claude://|deep|second' | Select-Object -Last 6 | ForEach-Object { "      $($_.Line.Substring(0, [Math]::Min(220, $_.Line.Length)))" } }
+          "=== 1. the self-test without administrator rights"
+          $out = "$env:RUNNER_TEMP\probe\plain"
+          runas /trustlevel:0x20000 "`"$exe`" --self-test `"$out`""
+          $until = (Get-Date).AddSeconds(200)
+          while ((Get-Date) -lt $until -and -not (Select-String "$out\selftest.log" -Pattern 'PASS|FAIL|ERROR' -Quiet -ErrorAction SilentlyContinue)) { Start-Sleep 3 }
+          Get-Content "$out\selftest.log"
+          Get-Process claude, Lanes -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3
 
-          "=== 4. started by a program without administrator rights"
-          StopAll
-          @"
-          `$i = New-Object System.Diagnostics.ProcessStartInfo '$exe'; `$i.UseShellExecute = `$false; `$i.ArgumentList.Add('--user-data-dir=$env:APPDATA\Claude-Lanes-made')
-          whoami /groups | Select-String 'Mandatory|Administrators' | Out-File '$env:RUNNER_TEMP\plain.txt'
-          try { "started " + [System.Diagnostics.Process]::Start(`$i).Id | Out-File '$env:RUNNER_TEMP\plain.txt' -Append } catch { "`$_" | Out-File '$env:RUNNER_TEMP\plain.txt' -Append }
-          "@ | Set-Content "$env:RUNNER_TEMP\plain.ps1"
-          runas /trustlevel:0x20000 "`"$((Get-Process -Id $PID).Path)`" -NoProfile -File $env:RUNNER_TEMP\plain.ps1"; Start-Sleep 25
-          Get-Content "$env:RUNNER_TEMP\plain.txt"; Report 'plain'
-          StopAll
-
-          "=== 5. Lanes offers itself for claude:// links"
+          "=== 2. Lanes with routing on"
+          New-Item -ItemType Directory -Force $root | Out-Null
+          Set-Content "$root\settings.json" '{"linkRoutingEnabled":true,"finishedTour":true,"checksForUpdates":false,"browserHostEnabled":false}'
           Say 'before'
-          $class = 'HKCU:\Software\Classes\Lanes.ClaudeLink'
-          New-Item "$class\shell\open\command" -Force | Out-Null; Set-ItemProperty $class '(default)' 'Claude link'; Set-ItemProperty $class 'URL Protocol' ''
-          New-Item "$class\Application" -Force | Out-Null; Set-ItemProperty "$class\Application" 'ApplicationName' 'Lanes'
-          Set-ItemProperty "$class\shell\open\command" '(default)' "cmd.exe /c echo %1>$env:RUNNER_TEMP\link.txt"
-          New-Item 'HKCU:\Software\Lanes\Capabilities\UrlAssociations' -Force | Out-Null
-          Set-ItemProperty 'HKCU:\Software\Lanes\Capabilities' 'ApplicationName' 'Lanes'; Set-ItemProperty 'HKCU:\Software\Lanes\Capabilities' 'ApplicationDescription' 'Claude accounts'
-          Set-ItemProperty 'HKCU:\Software\Lanes\Capabilities\UrlAssociations' 'claude' 'Lanes.ClaudeLink'
-          New-Item 'HKCU:\Software\RegisteredApplications' -Force | Out-Null; Set-ItemProperty 'HKCU:\Software\RegisteredApplications' 'Lanes' 'Software\Lanes\Capabilities'
-          [Q]::SHChangeNotify(0x08000000, 0, 0, 0); Start-Sleep 3
-          Say 'registered'
-          Start-Process 'claude://probe/lanes'; Start-Sleep 12
-          "link reached Lanes: $(Test-Path "$env:RUNNER_TEMP\link.txt")"; Screen '5-link'
-          StopAll; Get-Process OpenWith -ErrorAction SilentlyContinue | Stop-Process -Force
+          $lanes = Start-Process $exe -PassThru; Start-Sleep 8
+          Start-Process $exe -ArgumentList '--lanes-url', 'lanes://show?page=links' | Out-Null; Start-Sleep 5; Picture '2-links'
+          Say 'Lanes runs'
 
-          "=== 6. the page of Lanes in the settings"
-          Start-Process 'ms-settings:defaultapps?registeredAppUser=Lanes'; Start-Sleep 12; Screen '6-settings'
+          "=== 3. a person chooses Lanes in the settings"
+          Start-Process 'ms-settings:defaultapps?registeredAppUser=Lanes'; Start-Sleep 10; Picture '3-settings'
+          Press (Find '^CLAUDE, Choose' 'Button'); Start-Sleep 4; Picture '3-choose'
+          Dump 'SystemSettings|ApplicationFrameHost|OpenWith|PickerHost'
+          Press (Find '^Lanes' 'ListItem|RadioButton|Button$'); Start-Sleep 2; Picture '3-chosen'
+          Press (Find '^(Set default|Always|OK)$' 'Button'); Start-Sleep 4; Picture '3-set'
+          Say 'chosen'
           Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
+          Picture '3-lanes'
 
-          "=== 7. the question of Windows, asked by a program"
-          @'
-          Add-Type -TypeDefinition @"
-          using System; using System.Runtime.InteropServices;
-          public static class A {
-            [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Info { public string file; public string cls; public int flags; }
-            [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHOpenWithDialog(IntPtr h, ref Info i);
-            public static string Ask(int f) { var i = new Info { file = "claude", flags = f }; return "hr=0x" + SHOpenWithDialog(IntPtr.Zero, ref i).ToString("x"); }
-          }
-          "@
-          [A]::Ask([int]$args[0]) | Out-File $args[1]
-          '@ | Set-Content "$env:RUNNER_TEMP\ask.ps1"
-          foreach ($flags in 0x23, 0x2B) {
-            $job = Start-Process (Get-Process -Id $PID).Path -PassThru -ArgumentList '-NoProfile', '-File', "$env:RUNNER_TEMP\ask.ps1", $flags, "$env:RUNNER_TEMP\ask-$flags.txt"
-            Start-Sleep 12; Screen "7-ask-$flags"; "  answer: $(Get-Content "$env:RUNNER_TEMP\ask-$flags.txt" -ErrorAction SilentlyContinue)"
-            Get-Process OpenWith -ErrorAction SilentlyContinue | Stop-Process -Force; if (-not $job.HasExited) { $job.Kill() }; Start-Sleep 2
-          }
+          "=== 4. a link from Windows"
+          Start-Process 'claude://claude.ai/new'; Start-Sleep 20
+          Get-Content "$root\link-log.json" -ErrorAction SilentlyContinue; Mains; Picture '4-link'
+          Say 'Claude started'
+          Get-Process claude -ErrorAction SilentlyContinue | Stop-Process -Force
+          Stop-Process -Id $lanes.Id -Force; Start-Sleep 2
+
+          "=== 5. routing off again"
+          Set-Content "$root\settings.json" '{"linkRoutingEnabled":false,"finishedTour":true,"checksForUpdates":false,"browserHostEnabled":false}'
+          $lanes = Start-Process $exe -ArgumentList '--hidden' -PassThru; Start-Sleep 8
+          Say 'off'
+          Start-Process 'claude://claude.ai/new'; Start-Sleep 15; Picture '5-link'; Mains
+          Dump 'OpenWith'
           Say 'at the end'
+          Get-Process claude, OpenWith -ErrorAction SilentlyContinue | Stop-Process -Force
+
+          "=== 6. on again"
+          Stop-Process -Id $lanes.Id -Force; Start-Sleep 1
+          Set-Content "$root\settings.json" '{"linkRoutingEnabled":true,"finishedTour":true,"checksForUpdates":false,"browserHostEnabled":false}'
+          $lanes = Start-Process $exe -ArgumentList '--hidden' -PassThru; Start-Sleep 8
+          Say 'on again'
+          Stop-Process -Id $lanes.Id -Force
           exit 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: probe
-          path: ${{ runner.temp }}/probe
+          path: ${{ runner.temp }}/probe/**/*.*

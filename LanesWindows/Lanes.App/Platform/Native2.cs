@@ -23,6 +23,40 @@ static partial class Native
     [DllImport("user32.dll")] public static extern IntPtr GetLastActivePopup(IntPtr hwnd);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] static extern int GetWindowLong(IntPtr hwnd, int index);
 
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetPackagesByPackageFamily(string family, ref uint count, [Out] IntPtr[]? names, ref uint length, [Out] char[]? buffer);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetPackagePathByFullName(string name, ref uint length, [Out] char[]? path);
+
+    /// <summary>The folder Windows installed a package in for this user, or null when it isn't installed.</summary>
+    public static string? PackageFolder(string family)
+    {
+        const int moreData = 122;
+        uint count = 0, length = 0;
+        if (GetPackagesByPackageFamily(family, ref count, null, ref length, null) != moreData || count == 0) return null;
+        var buffer = new char[length];
+        if (GetPackagesByPackageFamily(family, ref count, new IntPtr[count], ref length, buffer) != 0) return null;
+        // The names stand one after the other, each with a zero at its end.
+        var name = new string(buffer).Split('\0')[0];
+        uint size = 0;
+        if (GetPackagePathByFullName(name, ref size, null) != moreData) return null;
+        var path = new char[size];
+        return GetPackagePathByFullName(name, ref size, path) == 0 ? new string(path).TrimEnd('\0') : null;
+    }
+
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)] static extern int AssocQueryStringW(int flags, int what, string scheme, string? extra, [Out] char[] text, ref int length);
+    [DllImport("shell32.dll")] static extern void SHChangeNotify(int what, uint flags, IntPtr first, IntPtr second);
+
+    /// <summary>The registered class Windows opens a scheme with, or null when it can't tell.</summary>
+    public static string? SchemeOwner(string scheme)
+    {
+        const int isProtocol = 0x1000, progId = 20;
+        var text = new char[512];
+        var length = text.Length;
+        return AssocQueryStringW(isProtocol, progId, scheme, null, text, ref length) == 0 ? new string(text).Split('\0')[0] : null;
+    }
+
+    /// <summary>Tells Windows to read again which app opens what.</summary>
+    public static void AssociationsChanged() => SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero);
+
     public delegate void WinEventProc(IntPtr hook, uint evt, IntPtr hwnd, int idObject, int idChild, uint thread, uint time);
     [DllImport("user32.dll")] public static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr module, WinEventProc proc, uint pid, uint thread, uint flags);
     [DllImport("user32.dll")] public static extern bool UnhookWinEvent(IntPtr hook);

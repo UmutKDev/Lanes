@@ -224,3 +224,95 @@ jobs:
         with:
           name: Lanes-windows-installers
           path: out/installer/*.exe
+
+  # claude.ai/download installs Claude as a Windows package (MSIX), winget as a plain program.
+  # The job above runs Lanes with the program, this one with the package.
+  package:
+    name: Run with the packaged Claude
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Publish Lanes.exe
+        shell: pwsh
+        run: dotnet publish LanesWindows/Lanes.App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o out/win-x64
+
+      - name: Install the packaged Claude
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $from = 'https://downloads.claude.ai/releases/win32/x64'
+          $latest = Invoke-RestMethod "$from/.latest"
+          Invoke-WebRequest "$from/$($latest.version)/Claude-$($latest.hash).msix" -OutFile "$env:RUNNER_TEMP\claude.msix"
+          Add-AppxPackage "$env:RUNNER_TEMP\claude.msix"
+          $package = Get-AppxPackage Claude
+          $package | Format-List PackageFullName, PackageFamilyName, InstallLocation, SignatureKind
+          if (-not $package) { Write-Error 'The package is not installed'; exit 1 }
+          if (Test-Path "$env:LOCALAPPDATA\AnthropicClaude\claude.exe") { Write-Error 'The older installer is there too, so this would not test the package'; exit 1 }
+
+      - name: Links
+        shell: pwsh
+        run: |
+          Add-Type -TypeDefinition @'
+          using System.Text; using System.Runtime.InteropServices;
+          public static class Links {
+            [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)] static extern int AssocQueryStringW(int flags, int what, string scheme, string extra, StringBuilder text, ref int length);
+            public static string Owner() { var b = new StringBuilder(512); int n = 512; return AssocQueryStringW(0x1000, 20, "claude", null, b, ref n) == 0 ? b.ToString() : "nobody"; }
+          }
+          '@
+          $exe = (Resolve-Path out/win-x64/Lanes.exe).Path
+          $root = "$env:LOCALAPPDATA\Lanes"
+          $offer = 'HKCU:\Software\Classes\Lanes.ClaudeLink\shell\open\command'
+          $before = [Links]::Owner(); "Windows gives the links to: $before"
+          New-Item -ItemType Directory -Force $root | Out-Null
+          Set-Content "$root\settings.json" '{"linkRoutingEnabled":true,"finishedTour":true,"checksForUpdates":false,"browserHostEnabled":false}'
+          $lanes = Start-Process $exe -ArgumentList '--hidden' -PassThru
+          Start-Sleep 8
+          $command = (Get-ItemProperty $offer -ErrorAction SilentlyContinue).'(default)'
+          $app = (Get-ItemProperty 'HKCU:\Software\RegisteredApplications').Lanes
+          "offered: $command, registered: $app, links now go to: $([Links]::Owner())"
+          if ($command -notmatch '--link' -or $app -ne 'Software\Lanes\Capabilities') { Write-Error 'Lanes did not offer itself for the links'; exit 1 }
+          if ([Links]::Owner() -eq $before) { Write-Error 'Windows did not notice the offer'; exit 1 }
+
+          # Only a person can choose Lanes in the Windows settings. From there on Windows runs the offered command.
+          $l = Start-Process $exe -ArgumentList '--link', 'claude://claude.ai/new' -PassThru
+          if (-not $l.WaitForExit(30000)) { Write-Error 'Passing on the link hung'; exit 1 }
+          Start-Sleep 20
+          $log = Get-Content "$root\link-log.json" -Raw -ErrorAction SilentlyContinue
+          "link log: $log"
+          $claude = Get-CimInstance Win32_Process -Filter "Name='claude.exe'" | Where-Object { $_.CommandLine -notmatch '--type=' }
+          $claude | ForEach-Object { $_.CommandLine }
+          Stop-Process -Id $lanes.Id -Force
+          Get-Process claude -ErrorAction SilentlyContinue | Stop-Process -Force
+          if (-not $log -or $log -notmatch 'newChat|new') { Write-Error 'No link was routed'; exit 1 }
+          if (-not ($claude | Where-Object { $_.ExecutablePath -match '\\WindowsApps\\Claude_' })) { Write-Error 'The packaged Claude was not started'; exit 1 }
+
+          $c = Start-Process $exe -ArgumentList '--uninstall-cleanup' -PassThru
+          [void]$c.WaitForExit(30000)
+          Start-Sleep 2
+          "after cleanup: $([Links]::Owner())"
+          if ((Test-Path $offer) -or (Test-Path 'HKCU:\Software\Lanes') -or (Get-ItemProperty 'HKCU:\Software\RegisteredApplications').Lanes) { Write-Error 'Cleanup left the offer'; exit 1 }
+          if ([Links]::Owner() -ne $before) { Write-Error 'Claude did not get its links back'; exit 1 }
+          Remove-Item -Recurse -Force $root
+
+      - name: Self-test with three accounts
+        shell: pwsh
+        run: |
+          $out = "$env:RUNNER_TEMP\selftest"
+          $p = Start-Process out/win-x64/Lanes.exe -ArgumentList '--self-test', $out -PassThru
+          if (-not $p.WaitForExit(300000)) { Write-Error 'Self-test did not finish in 5 minutes'; $p.Kill() }
+          Get-Content "$out\selftest.log"
+          Get-Content "$out\report.json" -ErrorAction SilentlyContinue
+          Get-Process claude -ErrorAction SilentlyContinue | Stop-Process -Force
+          if ($p.ExitCode -ne 0) { Write-Error "Self-test failed with $($p.ExitCode)"; exit 1 }
+
+      - name: Keep self-test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selftest-package
+          path: ${{ runner.temp }}/selftest/*.*

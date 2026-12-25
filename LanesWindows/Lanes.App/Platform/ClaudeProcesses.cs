@@ -29,8 +29,7 @@ static class ClaudeProcesses
     public static ClaudeInstallation DetectInstallation()
     {
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        return ClaudeInstallation.Detect(local, File.Exists,
-            dir => Directory.Exists(dir) ? Directory.EnumerateDirectories(dir) : []);
+        return ClaudeInstallation.Detect(local, File.Exists, Native.PackageFolder);
     }
 
     public static int Start(LaunchPlan plan)
@@ -39,7 +38,8 @@ static class ClaudeProcesses
         var info = new ProcessStartInfo(plan.Executable)
         {
             UseShellExecute = false,
-            WorkingDirectory = Path.GetDirectoryName(plan.Executable)!,
+            // Not the program's folder: Windows couldn't remove the old version of a package while Claude stands in it.
+            WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
         };
         foreach (var arg in plan.Arguments) info.ArgumentList.Add(arg);
         foreach (var name in plan.EnvironmentRemovals) info.Environment.Remove(name);

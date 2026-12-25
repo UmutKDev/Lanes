@@ -8,6 +8,9 @@ namespace Lanes.App.Platform;
 /// <c>HKCU\Software\Classes</c>. Claude re-registers itself as the
 /// <c>claude://</c> handler every time it starts, so Lanes checks on every
 /// refresh and takes it back while routing is on.
+/// When Claude is a Windows package, Windows doesn't look there: the links go
+/// to the package until the user chooses another app in the Windows settings.
+/// Lanes then only offers itself as such an app.
 /// </summary>
 static class ProtocolRegistry
 {
@@ -61,6 +64,56 @@ static class ProtocolRegistry
         if (command != null) SetCommand("claude", "claude", command);
         else Registry.CurrentUser.DeleteSubKeyTree(Classes + "claude", throwOnMissingSubKey: false);
     }
+
+    // MARK: With Claude as a Windows package
+
+    const string Offer = "Lanes.ClaudeLink";
+    const string Capabilities = @"Software\Lanes\Capabilities";
+    const string OfferedApps = @"Software\RegisteredApplications";
+
+    /// <summary>The page of the Windows settings where the user chooses Lanes for claude:// links.</summary>
+    public const string ChoicePage = "ms-settings:defaultapps?registeredAppUser=Lanes";
+
+    /// <summary>Makes Lanes one of the apps the user can choose for claude:// links. Does nothing when it already is.</summary>
+    public static void OfferForClaudeLinks(string lanesExe)
+    {
+        var command = LinkCommand(lanesExe);
+        using (var apps = Registry.CurrentUser.OpenSubKey(OfferedApps))
+            if (Command(Offer) == command && apps?.GetValue("Lanes") is Capabilities) return;
+        var icon = CommandLine.Quote(lanesExe) + ",0";
+        SetCommand(Offer, "claude", command, icon);
+        using (var app = Registry.CurrentUser.CreateSubKey(Classes + Offer + @"\Application"))
+        {
+            app.SetValue("ApplicationName", "Lanes");
+            app.SetValue("ApplicationIcon", icon);
+        }
+        using (var able = Registry.CurrentUser.CreateSubKey(Capabilities))
+        {
+            able.SetValue("ApplicationName", "Lanes");
+            able.SetValue("ApplicationDescription", "Lanes");
+            able.SetValue("ApplicationIcon", icon);
+            using var links = able.CreateSubKey("UrlAssociations");
+            links.SetValue("claude", Offer);
+        }
+        using (var apps = Registry.CurrentUser.CreateSubKey(OfferedApps)) apps.SetValue("Lanes", Capabilities);
+        Native.AssociationsChanged();
+    }
+
+    /// <summary>Takes the offer back, so Windows gives the links to Claude again.</summary>
+    public static void WithdrawOffer()
+    {
+        using (var apps = Registry.CurrentUser.OpenSubKey(OfferedApps, writable: true))
+        {
+            if (apps?.GetValue("Lanes") == null && Command(Offer) == null) return;
+            apps?.DeleteValue("Lanes", throwOnMissingValue: false);
+        }
+        Registry.CurrentUser.DeleteSubKeyTree(@"Software\Lanes", throwOnMissingSubKey: false);
+        Registry.CurrentUser.DeleteSubKeyTree(Classes + Offer, throwOnMissingSubKey: false);
+        Native.AssociationsChanged();
+    }
+
+    /// <summary>Whether the user chose Lanes in the Windows settings.</summary>
+    public static bool IsChosenForClaudeLinks() => Native.SchemeOwner("claude") == Offer;
 
     public static void EnsureLanesScheme(string lanesExe)
     {

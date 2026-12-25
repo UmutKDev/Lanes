@@ -89,13 +89,50 @@ sealed partial class AppController
         return lastFrontId;
     }
 
+    bool linksReachLanes;
+
+    /// <summary>
+    /// Routing is on, but Windows gives the links to Claude until the user chooses Lanes in the
+    /// Windows settings. Only a Claude that is a Windows package needs that.
+    /// </summary>
+    public bool LinksNeedChoice => Demo?.LinksNeedChoice ?? (Settings.LinkRoutingEnabled && Paths.ClaudePackageFamily != null && !linksReachLanes);
+
+    /// <summary>Whether a claude:// link opens Lanes now.</summary>
+    public bool LinksReachLanes => Demo != null ? !Demo.LinksNeedChoice : linksReachLanes;
+
+    void LookWhereLinksGo()
+    {
+        if (Demo != null) return;
+        var before = linksReachLanes;
+        try { linksReachLanes = Paths.ClaudePackageFamily != null ? ProtocolRegistry.IsChosenForClaudeLinks() : ProtocolRegistry.IsOurs(ProtocolRegistry.Command("claude")); }
+        catch (Exception e) { Trace.WriteLine("claude:// owner: " + e.Message); }
+        if (linksReachLanes == before) return;
+        HealthChecks.Forget();
+        Changed?.Invoke();
+    }
+
+    public void ChooseLanesForLinks() => OpenUrl(ProtocolRegistry.ChoicePage);
+
+    void ReturnClaudeLinks() => ProtocolRegistry.ReturnClaudeLinks(Paths.ClaudePackageFamily != null ? null : Settings.ClaudeLinkCommand,
+        Paths.ClaudePackageFamily != null ? null : (Installation as ClaudeInstallation.Standard)?.LauncherPath);
+
     /// <summary>Claude makes itself the claude:// handler every time it starts; take it back while routing is on.</summary>
     void KeepClaudeLinks()
     {
-        if (!Settings.LinkRoutingEnabled || !sideEffects) return;
+        if (sideEffects && Settings.LinkRoutingEnabled) TakeClaudeLinks();
+        LookWhereLinksGo();
+    }
+
+    void TakeClaudeLinks()
+    {
         try
         {
-            if (ProtocolRegistry.TakeClaudeLinks(LanesExecutable) is { } claudeCommand)
+            if (Paths.ClaudePackageFamily != null)
+            {
+                ReturnClaudeLinks();
+                ProtocolRegistry.OfferForClaudeLinks(LanesExecutable);
+            }
+            else if (ProtocolRegistry.TakeClaudeLinks(LanesExecutable) is { } claudeCommand)
             {
                 Settings.ClaudeLinkCommand = claudeCommand;
                 StoreSettings();

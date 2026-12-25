@@ -9,7 +9,7 @@ public sealed record ClaudeProcess(int Pid, string CommandLine, string? Executab
     /// </summary>
     public bool IsDesktopApp => ExecutablePath is not { } path
         || path.Contains(@"\AnthropicClaude\", StringComparison.OrdinalIgnoreCase)
-        || path.Contains(@"\WindowsApps\Claude_", StringComparison.OrdinalIgnoreCase);
+        || ClaudeInstallation.PackageNames.Any(name => path.Contains(@"\WindowsApps\" + name + "_", StringComparison.OrdinalIgnoreCase));
 }
 
 /// <summary>A running Claude main process and the account it belongs to.</summary>
@@ -45,7 +45,7 @@ public static class ClaudeInstances
             }
             else
             {
-                owner = library.Profiles.FirstOrDefault(p => WindowsPath.Same(paths.EffectiveDesktopDataDirectory(p), dataDir));
+                owner = library.Profiles.FirstOrDefault(p => WindowsPath.Same(paths.DesktopDataDirectory(p) ?? paths.ClaudeDesktopDefaultDataDirectory, dataDir));
             }
             if (owner != null) result.Add(new RunningInstance(owner.Id, process.Pid, dataDir));
         }
@@ -56,22 +56,29 @@ public static class ClaudeInstances
 /// <summary>Which Claude for Windows is installed, and how Lanes can start it.</summary>
 public abstract record ClaudeInstallation
 {
-    /// <summary>The installer from claude.ai or winget. <c>claude.exe</c> in this folder starts the newest version and passes arguments on.</summary>
-    public sealed record Standard(string LauncherPath) : ClaudeInstallation;
-
-    /// <summary>The Microsoft Store package. It ignores <c>--user-data-dir</c> since 2.42304, so Lanes can't keep accounts apart with it.</summary>
-    public sealed record StorePackage(string PackageDataDirectory) : ClaudeInstallation;
+    /// <summary>A Claude that Lanes can start.</summary>
+    /// <param name="LauncherPath">
+    /// The <c>claude.exe</c> that takes the arguments. The older installer has one that starts the newest version.
+    /// A package's is in a folder named after its version, so the path is looked up again after an update.
+    /// </param>
+    /// <param name="PackageFamily">The Windows package Claude came as. Null for the older installer.</param>
+    public sealed record Standard(string LauncherPath, string? PackageFamily = null) : ClaudeInstallation;
 
     public sealed record Missing : ClaudeInstallation;
 
-    public const string StorePackagePrefix = "Claude_";
+    /// <summary>The package from claude.ai/download, and the one from the Microsoft Store.</summary>
+    public static readonly string[] PackageFamilies = ["Claude_pzs8sxrjxfjjc", "AnthropicPBC.Claude_fnn82j28hfe8t"];
 
-    public static ClaudeInstallation Detect(string localAppData, Func<string, bool> fileExists, Func<string, IEnumerable<string>> directoriesIn)
+    /// <summary>The packages' names, which their folders in WindowsApps begin with.</summary>
+    public static readonly string[] PackageNames = [.. PackageFamilies.Select(family => family[..family.LastIndexOf('_')])];
+
+    /// <param name="packageFolder">Where Windows installed the package of a family, or null when it isn't installed.</param>
+    public static ClaudeInstallation Detect(string localAppData, Func<string, bool> fileExists, Func<string, string?> packageFolder)
     {
+        // The package first: its setup removes the older installer's Claude, and Windows gives it the links.
+        foreach (var family in PackageFamilies)
+            if (packageFolder(family) is { } folder) return new Standard(WindowsPath.Join(folder, "app", "Claude.exe"), family);
         var launcher = WindowsPath.Join(localAppData, "AnthropicClaude", "claude.exe");
-        if (fileExists(launcher)) return new Standard(launcher);
-        var packages = WindowsPath.Join(localAppData, "Packages");
-        var store = directoriesIn(packages).FirstOrDefault(d => WindowsPath.FileName(d).StartsWith(StorePackagePrefix, StringComparison.OrdinalIgnoreCase));
-        return store != null ? new StorePackage(store) : new Missing();
+        return fileExists(launcher) ? new Standard(launcher) : new Missing();
     }
 }

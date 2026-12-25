@@ -373,11 +373,8 @@ sealed class SingleWindow : Window
             shown = Now();
             var controller = window.controller;
             if (shown == State.NoClaude)
-            {
-                var store = controller.Installation is ClaudeInstallation.StorePackage;
-                return Ui.Empty("warning", L.T(store ? "StoreTitle" : "ClaudeMissingTitle"), L.T(store ? "StoreBody" : "ClaudeMissingBody"),
+                return Ui.Empty("warning", L.T("ClaudeMissingTitle"), L.T("ClaudeMissingBody"),
                     Ui.Button(L.T("Download"), () => AppController.OpenUrl("https://claude.ai/download"), ButtonKind.Primary), Ui.Button(L.T("Recheck"), controller.RecheckInstallation));
-            }
             if (window.Chosen is not { } account)
                 return Ui.Empty("window", L.S("Bir hesap seç", "Choose an account"),
                     L.S("Claude'u burada açılır, ötekiler arkada bekler.", "Its Claude opens here, the others wait behind it."));
