@@ -20,6 +20,9 @@ sealed class TitleStrip : Grid
             Orientation = Orientation.Horizontal,
             Margin = new Thickness(16, 0, 0, 0),
             HorizontalAlignment = HorizontalAlignment.Left,
+            // On one line with the window buttons, which are 32 high.
+            VerticalAlignment = VerticalAlignment.Top,
+            Height = 32,
             IsHitTestVisible = false,
             Children = { new LanesLogo(20), Ui.Text(title, "Group").Margin(10, 0) },
         });

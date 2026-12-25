@@ -140,6 +140,14 @@ jobs:
           if ($after -match '--link') { Write-Error 'Cleanup did not give claude:// back'; exit 1 }
           Remove-Item -Recurse -Force $root
 
+      - name: Use a larger screen where the runner can
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Start-Sleep 3
+          Get-DisplayResolution
+
       - name: Draw every screen
         shell: pwsh
         run: |

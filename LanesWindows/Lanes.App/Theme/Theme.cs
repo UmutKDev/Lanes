@@ -174,7 +174,12 @@ static class Theme
         DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref round, sizeof(int));
         if ((WindowKind)window.GetValue(KindProperty) != WindowKind.Main) return;
         var mica = MicaSupported;
-        if (mica) window.Background = Brushes.Transparent;
+        if (mica)
+        {
+            // Mica alone is as light as the page beside the sidebar. This lets a quarter of it through.
+            var tint = ((SolidColorBrush)Ui.Res("WindowBackground")).Color;
+            window.Background = new SolidColorBrush(Color.FromArgb(0xBF, tint.R, tint.G, tint.B));
+        }
         else window.SetResourceReference(Control.BackgroundProperty, "WindowBackground");
         if (HwndSource.FromHwnd(hwnd) is { CompositionTarget: { } target })
             target.BackgroundColor = mica ? Colors.Transparent : ((SolidColorBrush)Ui.Res("WindowBackground")).Color;

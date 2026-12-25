@@ -128,7 +128,7 @@ sealed class OverviewPage(MainWindow window) : Page(window)
         var actions = Ui.Line(4, OpenButton(account),
             Ui.Button("Claude Code", () => Controller.OpenClaudeCode(account), ButtonKind.Quiet, "terminal", small: true),
             Ui.MoreButton(() => Shell.AccountMenu(account, fromList: false), L.S($"{account.Name}, diğer", $"{account.Name}, more")));
-        var bottom = Ui.Split(actions, WeekOf(account, 28, 8, 4));
+        var bottom = new ExtraPanel(actions, WeekOf(account, 28, 8, 4));
         actions.HorizontalAlignment = HorizontalAlignment.Left;
 
         var card = Ui.Card(Ui.Stack(16, top, bottom), new Thickness(16, 16, 16, 14));

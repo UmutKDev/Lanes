@@ -160,6 +160,45 @@ sealed class BesidePanel : Panel
         => child.Arrange(new Rect(x, Math.Max(0, Math.Round((height - child.DesiredSize.Height) / 2)), width, Math.Min(height, child.DesiredSize.Height)));
 }
 
+/// <summary>Something at the left, and an extra at the right that is left out when there is no room for all of it.</summary>
+sealed class ExtraPanel : Panel
+{
+    readonly double gap;
+    bool fits;
+
+    public ExtraPanel(UIElement main, UIElement? extra, double gap = 16)
+    {
+        this.gap = gap;
+        ClipToBounds = true;
+        Children.Add(main);
+        if (extra != null) Children.Add(extra);
+    }
+
+    protected override Size MeasureOverride(Size available)
+    {
+        var main = InternalChildren[0];
+        main.Measure(available);
+        if (InternalChildren.Count == 1) return main.DesiredSize;
+        var extra = InternalChildren[1];
+        extra.Measure(new Size(double.PositiveInfinity, available.Height));
+        var both = main.DesiredSize.Width + gap + extra.DesiredSize.Width;
+        fits = both <= available.Width + 0.5;
+        // The height counts the extra in any case, so that neighbours stay equal.
+        return new Size(fits ? both : main.DesiredSize.Width, Math.Max(main.DesiredSize.Height, extra.DesiredSize.Height));
+    }
+
+    protected override Size ArrangeOverride(Size final)
+    {
+        var main = InternalChildren[0];
+        var height = main.DesiredSize.Height;
+        main.Arrange(new Rect(0, Math.Round((final.Height - height) / 2), Math.Min(final.Width, main.DesiredSize.Width), height));
+        if (InternalChildren.Count == 1) return final;
+        var extra = InternalChildren[1].DesiredSize;
+        InternalChildren[1].Arrange(new Rect(fits ? final.Width - extra.Width : -10000, Math.Round((final.Height - extra.Height) / 2), extra.Width, extra.Height));
+        return final;
+    }
+}
+
 /// <summary>Short facts on one line. The ones that don't fit are left out instead of being cut.</summary>
 sealed class FactsPanel : Panel
 {
