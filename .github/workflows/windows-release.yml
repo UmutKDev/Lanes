@@ -112,5 +112,7 @@ jobs:
           $tag = "windows-v$version"
           $notes = "LanesWindows/release-notes/$version.md"
           if (-not (Test-Path $notes)) { Write-Error "Missing $notes"; exit 1 }
+          # Never "latest": the Mac app's update feed, the Homebrew cask and the
+          # README all download from releases/latest.
           gh release create $tag out/installer/Lanes-Setup-x64.exe out/installer/Lanes-Setup-arm64.exe out/installer/SHA256SUMS.txt `
-            --title "Lanes for Windows $version" --notes-file $notes --target $env:GITHUB_SHA
+            --title "Lanes for Windows $version" --notes-file $notes --target $env:GITHUB_SHA --latest=false

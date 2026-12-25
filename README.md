@@ -27,6 +27,8 @@ brew install --cask lanes
 
 Lanes kendini Sparkle ile güncellediği için `brew upgrade` ona dokunmaz.
 
+**Windows:** [Windows sürümlerinden](https://github.com/UmutKDev/Lanes/releases?q=%22Lanes+for+Windows%22) en yenisinin `Lanes-Setup-x64.exe` dosyasını indirip çalıştır (ARM işlemcide `Lanes-Setup-arm64.exe`). Ayrıntılar: [LanesWindows/README.md](LanesWindows/README.md)
+
 Lanes Mac App Store'da yok, çünkü Claude'u kopyalayıp yeniden imzalaması, Erişilebilirlik ve Apple Event kullanması App Store'un zorunlu tuttuğu sandbox'ta (kum havuzu) yapılamıyor. Safari eklentisi ise App Store için ayrı ve küçük bir "Lanes for Safari" uygulamasıyla hazırlanıyor. Ayrıntılar: [docs/app-store.md](docs/app-store.md)
 
 Kurulum ve kullanım için: [docs/kullanim-kilavuzu.md](docs/kullanim-kilavuzu.md)
