@@ -255,7 +255,7 @@ sealed partial class MainWindow
     UIElement TimesheetPage()
     {
         var sheet = new Timesheet(timesheetWeek, controller.Library.Profiles.Select(p => (p.Id, p.Name)), controller.FrontTime, controller.ProjectTime,
-            folder => ClaudeCodeSessionList.ProjectPath(folder, Directory.Exists) is { } path ? WindowsPath.FileName(path) : folder,
+            folder => ClaudeCodeSessionList.ProjectPath(folder, controller.FolderExists) is { } path ? WindowsPath.FileName(path) : folder,
             controller.UnsavedFrontToday());
         var body = new StackPanel();
         var nav = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(-6, 0, 0, 10) };

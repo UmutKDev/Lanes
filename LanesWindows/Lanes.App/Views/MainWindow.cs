@@ -29,6 +29,8 @@ sealed partial class MainWindow : Window
         ("privacy", Ui.IconShield, "Gizlilik", "Privacy"),
     ];
 
+    public static IEnumerable<string> PageKeys => Pages.Select(p => p.Key);
+
     public MainWindow(AppController controller)
     {
         this.controller = controller;

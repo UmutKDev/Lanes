@@ -39,6 +39,13 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Contains("--preview"))
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            _ = Preview.Run(e.Args).ContinueWith(t => Dispatcher.Invoke(() => Shutdown(t.Result)));
+            return;
+        }
+
         var args = LanesArguments.Parse(e.Args);
         Native.SetCurrentProcessExplicitAppUserModelID("UmutKDev.Lanes");
 

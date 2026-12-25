@@ -34,6 +34,11 @@ sealed partial class AppController
     public event Action<string?>? ShowPage;
     public event Action? ShowPalette;
 
+    /// <summary>Set by <see cref="Preview"/>: pretend accounts instead of this computer's processes and folders.</summary>
+    public Preview.DemoState? Demo { get; init; }
+
+    public bool FolderExists(string path) => Demo?.Folders.Contains(path) ?? Directory.Exists(path);
+
     readonly TaskbarStamp stamp = new();
     readonly DispatcherTimer timer;
     readonly bool sideEffects;
@@ -59,7 +64,7 @@ sealed partial class AppController
         ProjectTime = Json.LoadOrNew<ProjectTimeLog>(DataFile("project-time.json"));
         LinkLog = LinkLog.Load(DataFile("link-log.json"), DateTimeOffset.Now);
         Moves = Json.LoadOrNew<SessionMoveLog>(DataFile("session-moves.json"));
-        Installation = ClaudeProcesses.DetectInstallation();
+        Installation = Demo != null ? new ClaudeInstallation.Standard(@"C:\Users\umut\AppData\Local\AnthropicClaude\claude.exe") : ClaudeProcesses.DetectInstallation();
         Directory.CreateDirectory(ClaudeCodeHooks.EventsFolder(Paths));
         if (sideEffects)
         {
@@ -67,7 +72,7 @@ sealed partial class AppController
             ApplyIntegrations();
         }
         Refresh();
-        timer.Start();
+        if (Demo == null) timer.Start();
     }
 
     public void ApplyLanguage()
@@ -134,6 +139,14 @@ sealed partial class AppController
     /// <summary>Looks for running Claude copies and stamps their windows.</summary>
     public void Refresh()
     {
+        if (Demo != null)
+        {
+            Running = Demo.Running;
+            frontNow = Demo.FrontProfileId;
+            frontSince = Demo.FrontSince;
+            Changed?.Invoke();
+            return;
+        }
         var running = ClaudeInstances.Match(ClaudeProcesses.List(), Library, Paths);
         foreach (var instance in running)
         {

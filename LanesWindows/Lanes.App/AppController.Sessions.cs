@@ -17,7 +17,7 @@ sealed partial class AppController
             foreach (var s in ClaudeCodeSessionList.Read(Paths.ProjectsDirectory(profile)).Sessions.Take(limit))
             {
                 if (!pathCache.TryGetValue(s.ProjectFolderName, out var path))
-                    pathCache[s.ProjectFolderName] = path = ClaudeCodeSessionList.ProjectPath(s.ProjectFolderName, Directory.Exists);
+                    pathCache[s.ProjectFolderName] = path = ClaudeCodeSessionList.ProjectPath(s.ProjectFolderName, FolderExists);
                 rows.Add(new(profile, s, titles.GetValueOrDefault(s.Id.ToLowerInvariant()), path));
             }
         }
