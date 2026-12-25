@@ -39,11 +39,15 @@ final class ClaudeLinkTests: XCTestCase {
         XCTAssertEqual(link("claude://claude.ai/cowork/tasks/7")?.kind, .routable(.cowork(path: "tasks/7")))
         XCTAssertEqual(link("claude://claude.ai/settings/connectors")?.kind, .routable(.settings(path: "connectors")))
         XCTAssertEqual(link("https://claude.ai/new?q=x")?.isRoutable, true)
+        XCTAssertEqual(link("claude://claude.ai/chat/0f3a")?.kind, .routable(.openPage(path: "chat/0f3a")))
+        XCTAssertEqual(link("claude://claude.ai/project/p1")?.kind, .routable(.openPage(path: "project/p1")))
+        XCTAssertEqual(LinkRules.LinkKind(.openPage(path: "chat/0f3a")), .resume)
     }
 
     func testUnknownAndForeignLinks() {
         XCTAssertEqual(link("claude://claude.ai/something-new")?.kind, .unknown)
         XCTAssertEqual(link("claude://claude.ai/code/other")?.kind, .unknown)
+        XCTAssertEqual(link("claude://claude.ai/chat")?.kind, .unknown)
         XCTAssertEqual(link("claude://")?.kind, .unknown)
         XCTAssertEqual(link("claude://claude.ai/")?.kind, .unknown)
         XCTAssertNil(link("https://example.com/new"))

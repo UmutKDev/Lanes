@@ -29,7 +29,7 @@ struct AccountMapPage: View {
                     }
                 ))
             } footer: {
-                footerText("Giriş, OAuth ve tanınmayan bağlantılar yönlendirilmez.")
+                footerText("Giriş ve bağlayıcı dönüşleri, akışı başlatan hesaba gider. Tanınmayan bağlantılar yönlendirilmez.")
             }
             SmartLinkRulesSection(isRouting: isRouting)
             Section {
@@ -51,7 +51,7 @@ struct AccountMapPage: View {
             } header: {
                 Text("Tür kuralları")
             } footer: {
-                footerText("Öndeki hesap yoksa bağlantı Claude uygulamasına gider.")
+                footerText("Öndeki hesap, en son kullandığın Lanes hesabıdır.")
             }
             .foregroundStyle(isRouting ? HierarchicalShapeStyle.primary : HierarchicalShapeStyle.secondary)
         }
