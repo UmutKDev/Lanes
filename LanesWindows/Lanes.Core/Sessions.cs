@@ -360,10 +360,24 @@ public sealed record SessionMove(
     [property: JsonPropertyName("created")] List<string> Created)
 {
     /// <summary>The files Lanes made that lie inside the given folders. Undo removes only these.</summary>
-    public List<string> RemovablePaths(IEnumerable<string> allowedRoots)
+    public List<string> RemovablePaths(IEnumerable<string> allowedRoots) => Allowed(Created, allowedRoots);
+
+    /// <summary>
+    /// Where the Code tab's record of the copy may be now. The main account's data moves when Claude
+    /// changes from the older installer to the package, and the record keeps its place inside it.
+    /// </summary>
+    /// <param name="recordFolders">The folders with Code tab records that the target account may use.</param>
+    public List<string> RemovableRecords(IReadOnlyList<string> recordFolders)
+    {
+        const string records = "\\" + DesktopSessionHandoff.RecordsFolderName + "\\";
+        return Allowed(Created.Where(p => p.Contains(records, StringComparison.OrdinalIgnoreCase))
+            .SelectMany(p => recordFolders.Select(folder => WindowsPath.Join(folder, p[(p.LastIndexOf(records, StringComparison.OrdinalIgnoreCase) + records.Length)..]))), recordFolders);
+    }
+
+    static List<string> Allowed(IEnumerable<string> paths, IEnumerable<string> allowedRoots)
     {
         var roots = allowedRoots.Select(r => WindowsPath.Normalize(r) + "\\").ToList();
-        return Created.Where(path =>
+        return paths.Where(path =>
         {
             if (path.Contains("\\..\\") || path.Contains("/../")) return false;
             var n = WindowsPath.Normalize(path);

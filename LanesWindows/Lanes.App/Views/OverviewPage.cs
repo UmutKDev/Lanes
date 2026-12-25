@@ -70,12 +70,9 @@ sealed class OverviewPage(MainWindow window) : Page(window)
     IEnumerable<UIElement> Notices()
     {
         if (Controller.Installation is not ClaudeInstallation.Standard)
-        {
-            var store = Controller.Installation is ClaudeInstallation.StorePackage;
-            yield return Ui.InfoBar(Tone.Warn, L.T(store ? "StoreTitle" : "ClaudeMissingTitle"), L.T(store ? "StoreBody" : "ClaudeMissingBody"),
+            yield return Ui.InfoBar(Tone.Warn, L.T("ClaudeMissingTitle"), L.T("ClaudeMissingBody"),
                 Ui.Button(L.T("Recheck"), Controller.RecheckInstallation, small: true),
                 Ui.Button(L.T("Download"), () => AppController.OpenUrl("https://claude.ai/download"), ButtonKind.Primary, small: true));
-        }
         if (Controller.LoadError != null)
             yield return Ui.InfoBar(Tone.Bad, L.S("Hesap listesi okunamadı", "The account list couldn't be read"),
                 Controller.LoadError,

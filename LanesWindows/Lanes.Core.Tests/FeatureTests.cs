@@ -395,6 +395,17 @@ public class SessionTests
         var move = new SessionMove("1", DateTimeOffset.Now, "a", "b", "p", null, false,
             [@"C:\Data\B\projects\p\s.jsonl", @"C:\Windows\x", @"C:\Data\B\..\..\Windows\y"]);
         Assert.Equal([@"C:\Data\B\projects\p\s.jsonl"], move.RemovablePaths([@"C:\Data\B"]));
+        Assert.Empty(move.RemovableRecords([@"C:\Data\B\claude-code-sessions"]));
+    }
+
+    [Fact]
+    public void FindsTheRecordOfACopyAfterTheDataMoved()
+    {
+        var move = new SessionMove("1", DateTimeOffset.Now, "a", "b", "p", null, true,
+            [@"C:\U\.claude\projects\p\s.jsonl", @"C:\U\Roaming\Claude\claude-code-sessions\acc\org\local_1.json", @"C:\U\Roaming\Claude\claude-code-sessions\..\x.json"]);
+        Assert.Equal([@"C:\U\Local\Claude-Data\f\claude-code-sessions\acc\org\local_1.json", @"C:\U\Roaming\Claude\claude-code-sessions\acc\org\local_1.json"],
+            move.RemovableRecords([@"C:\U\Local\Claude-Data\f\claude-code-sessions", @"C:\U\Roaming\Claude\claude-code-sessions"]));
+        Assert.Equal([@"C:\U\.claude\projects\p\s.jsonl"], move.RemovablePaths([@"C:\U\.claude\projects"]));
     }
 
     [Fact]
