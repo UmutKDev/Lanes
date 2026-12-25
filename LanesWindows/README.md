@@ -11,35 +11,59 @@ Lanes'in Windows sürümü. Birden fazla Claude hesabını aynı Windows bilgisa
 
 Desteklenen Claude, claude.ai/download adresinden ya da `winget install Anthropic.Claude` ile kurulan sürüm. Microsoft Store paketi 2.42304 sürümünden beri `--user-data-dir` ayarını yok sayıyor ([anthropics/claude-code#103068](https://github.com/anthropics/claude-code/issues/103068)). Lanes bu paketi görürse kullanıcıya yeniden kurmasını söyler.
 
+## Özellikler
+
+- **Hesaplar:** renk, harf, not, arşiv, görev çubuğundan gizleme, günlük süre sınırı, kullanılmayınca kapatma, Claude Code'un açılabileceği klasörler, bağlı klasörler, beklenen e-posta alan adları.
+- **Oturumlar:** Claude Code oturumlarını sürdürme, başka bir hesaba taşıma (Code sekmesi kaydı dahil) ve taşımayı geri alma.
+- **Bağlantılar:** `claude://` bağlantılarını türe, kaynağa ve saate göre hesaba yönlendirme. Claude her açılışta kendini yeniden varsayılan yapar; Lanes iki saniyede bir denetleyip geri alır. Giriş ve bağlayıcı dönüşleri, son on dakikada öndeki Lanes hesabına gider.
+- **Sahneler, zaman çizelgesi, kısayollar, komut paleti, tek pencere, tanıtım turu.**
+- **Claude Code bildirimleri:** Lanes, açtığı oturumlara `--settings` ile küçük bir kanca dosyası verir. Kanca `Lanes.exe --hook <id> done|waiting` olarak çalışır ve yalnız bir olay dosyası bırakır.
+- **Chrome/Edge eklentisi:** `lanes-browser-host.exe`, Mac'teki yardımcıyla aynı iletileri konuşur. Oturumlar `%LOCALAPPDATA%\Lanes\BrowserVault` altında DPAPI ile mühürlenir. Kayıt anahtarları `HKCU\Software\<tarayıcı>\NativeMessagingHosts\com.umutkdev.lanes`.
+- **`lanes://`:** `lanes://open?account=<ad>` ve `lanes://show?page=<sayfa>`.
+
 ## Derleme
 
-Gerekenler: .NET 10 SDK.
+Gerekenler: .NET 10 SDK. Kurulum dosyası için Inno Setup 6.
 
 ```powershell
 dotnet test LanesWindows/Lanes.Core.Tests
-dotnet publish LanesWindows/Lanes.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o out
+foreach ($p in 'Lanes.App', 'Lanes.BrowserHost') {
+  dotnet publish LanesWindows/$p -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o out/win-x64
+}
+iscc /DAppVersion=1.0.0 /DArch=x64 LanesWindows/installer/Lanes.iss
 ```
 
 Çekirdek kitaplık (`Lanes.Core`) Windows API'si kullanmaz, Linux ve macOS'ta da derlenir ve test edilir. Uygulama da `EnableWindowsTargeting` sayesinde her yerde derlenir, ama yalnız Windows'ta çalışır.
 
 ## Uçtan uca sınama
 
-`Lanes.exe --self-test <klasör>` gerçek Claude ile ana hesabı ve iki hesap daha açar. Her pencerenin doğru görev çubuğu kimliğini ve simgesini aldığını, her hesabın kendi klasörüne yazdığını ve açık bir hesabı yeniden açmanın yeni bir kopya başlatmadığını denetler. Rapor, kayıt ve ekran görüntüsü o klasöre düşer. GitHub Actions'taki **Windows** iş akışı bunu her değişiklikte çalıştırır.
+GitHub Actions'taki **Windows** iş akışı her değişiklikte şunları gerçek bir Windows makinesinde yapar:
+
+- Kurulum dosyasını sessizce kurar, dosyaları ve Başlat menüsü kısayolunu denetler, sonra kaldırır.
+- Kancayı çalıştırıp olay dosyasını, tarayıcı yardımcısıyla `hello` ve kasa gidiş dönüşünü denetler (kasa dosyasında düz metin olmamalı).
+- Lanes'i yönlendirme açıkken başlatır, `claude://` anahtarını aldığını ve bir bağlantıyı Claude'a ilettiğini, kaldırma temizliğinin anahtarı geri verdiğini denetler.
+- `Lanes.exe --self-test <klasör>` ile gerçek Claude'da üç hesap açar; görev çubuğu kimliğini, simgeyi, klasörleri ve yeniden açmanın yeni kopya başlatmadığını denetler. Sonra her sayfanın resmini çıkarır.
 
 `tools/probe.ps1`, Claude'un yeni bir sürümünün ayrı klasörlü kopyaları hâlâ açıp açmadığını Lanes olmadan denetler.
+
+## Sürüm çıkarma
+
+**Windows Release** iş akışı (elle çalıştırılır) kurulum dosyalarını yapar, `publish` seçiliyse `windows-v<sürüm>` etiketli bir GitHub sürümü açar. Lanes güncellemeleri bu sürümlerden alır. Sürüm numarası `Directory.Build.props` içinde, notlar `release-notes/<sürüm>.md` dosyasında durur. `WINDOWS_CERT_PFX` (base64) ve `WINDOWS_CERT_PASSWORD` sırları varsa programlar ve kurulum dosyaları imzalanır.
 
 ## Yapı
 
 | Klasör | İçerik |
 | ------ | ------ |
-| `Lanes.Core` | Hesaplar, `profiles.json`, klasör yolları, açılış planı, çalışan Claude'ları hesaplarla eşleme, Claude Code komutu |
+| `Lanes.Core` | Hesaplar, sahneler, bağlantı kuralları, süre kayıtları, oturum taşıma, kancalar, tarayıcı yardımcısının iletileri, ayarlar |
 | `Lanes.Core.Tests` | xUnit testleri |
-| `Lanes.App` | WPF uygulaması: bildirim alanı simgesi, ana pencere, hesap düzenleyici |
-| `Lanes.App/Platform` | Windows ile konuşan katman: Claude süreçleri, pencere özellikleri, simgeler, Terminal, başlangıçta açılma |
+| `Lanes.App` | WPF uygulaması: bildirim alanı simgesi, ana pencere ve sayfalar, komut paleti, tek pencere |
+| `Lanes.App/Platform` | Windows ile konuşan katman: Claude süreçleri, pencere özellikleri, kayıt defteri, kısayollar, simgeler, Terminal |
+| `Lanes.BrowserHost` | Chrome/Edge eklentisinin konuştuğu `lanes-browser-host.exe` |
+| `installer` | Inno Setup betiği |
 | `tools` | Claude'un davranışını sınayan betik |
 
-## Henüz yok
+## Bilinen sınırlar
 
-- `claude://` bağlantılarını doğru hesaba yönlendirme
-- Chrome/Edge eklentisinin Windows'ta Lanes'le konuşması
-- İmzalı kurulum dosyası ve otomatik güncelleme
+- Kod imzalama sertifikası henüz yok; imzasız kurulum dosyasında Windows SmartScreen uyarı gösterir.
+- Claude'un Microsoft Store sürümü desteklenmez.
+- Tek pencere modu Claude penceresini Lanes'in içine gömmez, üstüne yerleştirir; Claude'un başlık çubuğu görünür kalır.
