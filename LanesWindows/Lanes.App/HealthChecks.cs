@@ -47,6 +47,7 @@ static class HealthChecks
         checks.Add(new(!support || helper && strangers.Count == 0, L.S("Tarayıcı yardımcısı", "Browser helper"),
             !support ? L.S("Eklenti desteği kapalı.", "Extension support is off.")
             : !helper ? L.S("Yardımcı program bu kurulumda yok. Lanes'i kurulum dosyasıyla yeniden kur.", "The helper is missing from this install. Install Lanes again with its installer.")
+            : controller.Browsers().Count == 0 ? L.S("Kurulu. Bu bilgisayarda Chrome, Edge, Brave ya da Chromium bulunamadı.", "Installed. Chrome, Edge, Brave or Chromium wasn't found on this computer.")
             : strangers.Count == 0 ? L.S("Kurulu ve tarayıcılara tanıtılmış.", "Installed and known to your browsers.")
             : L.S($"Şu tarayıcılar yardımcıyı tanımıyor: {string.Join(", ", strangers)}.", $"These browsers don't know the helper: {string.Join(", ", strangers)}."), "globe",
             strangers.Count == 0 ? null : (L.S("Entegrasyonları aç", "Open Integrations"), () => showPage("integrations"))));
@@ -54,13 +55,13 @@ static class HealthChecks
         var conflicts = controller.HotkeyConflicts.Select(controller.ShortcutName).ToList();
         checks.Add(new(conflicts.Count == 0, L.S("Kısayollar", "Shortcuts"),
             conflicts.Count == 0 ? L.S("Hepsi çalışıyor.", "All of them work.")
-            : L.S("Başka bir program şu kısayolları kullanıyor: ", "Another program uses these shortcuts: ") + string.Join(", ", conflicts), "keyboard",
+            : L.S("Başka bir program şu kısayolları kullanıyor: ", "Another program uses these shortcuts: ") + string.Join(", ", conflicts) + ".", "keyboard",
             conflicts.Count == 0 ? null : (L.S("Değiştir", "Change"), () => showPage("settings:shortcuts"))));
 
         checks.Add(controller.LoadError == null
             ? new(true, L.S("Hesap listesi", "Account list"), controller.Paths.ProfilesFile, "list", IsPath: true)
             : new(false, L.S("Hesap listesi okunamadı", "The account list couldn't be read"),
-                L.S("Lanes eski dosyayı kendi klasöründe sakladı ve boş bir listeyle başladı.", "Lanes kept the old file in its folder and started with an empty list."), "list",
+                controller.LoadError, "list",
                 (L.S("Klasörü aç", "Open the folder"), () => controller.ShowFolder(controller.Paths.Root, ours: true))));
 
         if (controller.Settings.SetAside != null)

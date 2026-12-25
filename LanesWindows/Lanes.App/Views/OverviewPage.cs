@@ -78,7 +78,7 @@ sealed class OverviewPage(MainWindow window) : Page(window)
         }
         if (Controller.LoadError != null)
             yield return Ui.InfoBar(Tone.Bad, L.S("Hesap listesi okunamadı", "The account list couldn't be read"),
-                L.S("Lanes eski dosyayı kendi klasöründe sakladı ve boş bir listeyle başladı.", "Lanes kept the old file in its folder and started with an empty list."),
+                Controller.LoadError,
                 Ui.Button(L.S("Klasörü aç", "Open the folder"), () => Controller.ShowFolder(Controller.Paths.Root, ours: true), small: true));
         if (Updater.Available is { } release)
             yield return Ui.InfoBar(Tone.Info, L.S($"Lanes {release.Version.ToString(3)} hazır", $"Lanes {release.Version.ToString(3)} is ready"), null,
@@ -93,7 +93,7 @@ sealed class OverviewPage(MainWindow window) : Page(window)
         if (!Controller.Settings.TracksFrontTime) return null;
         var used = accounts.Select(p => (Account: p, Seconds: Controller.FrontToday(p))).Where(x => x.Seconds >= 60).OrderByDescending(x => x.Seconds).ToList();
         if (used.Count == 0) return null;
-        var total = Ui.Stack(0, Ui.Duration(used.Sum(x => x.Seconds), "Hero"), Ui.Text(L.S("bugün Claude önde", "with Claude in front today"), "Caption"));
+        var total = Ui.Stack(0, Ui.Duration(used.Sum(x => x.Seconds), "Hero"), Ui.Text(L.S("bugün önde geçen süre", "time in front today"), "Caption"));
         total.MinWidth = 168;
         total.VerticalAlignment = VerticalAlignment.Center;
         var shares = new SharePanel(4, 84) { VerticalAlignment = VerticalAlignment.Center };
@@ -117,11 +117,13 @@ sealed class OverviewPage(MainWindow window) : Page(window)
 
     static string Detail(Profile p) => p.Email ?? p.Note ?? (p.IsDefault ? L.T("MainAccountHint") : L.S("E-posta eklenmemiş", "No email added"));
 
+    static string? Resting(Profile account) => account.IsResting(DateTimeOffset.Now) && account.LimitedUntil is { } until
+        ? L.S($"Dinleniyor, bitiş {Format.Until(until)}", $"Resting until {Format.Until(until)}") : null;
+
     /// <summary>"Açık", "Kapalı" or the end of a rest, at the right of a tile or in a table row.</summary>
     UIElement StateOf(Profile account)
     {
-        if (account.IsResting(DateTimeOffset.Now) && account.LimitedUntil is { } until)
-            return Ui.State(L.S($"Dinleniyor, bitiş {Format.Until(until)}", $"Resting until {Format.Until(until)}"), Tone.Warn, "moon");
+        if (Resting(account) is { } rest) return Ui.State(rest, Tone.Warn, "moon");
         return Ui.Text(Controller.IsRunning(account) ? L.T("Running") : L.T("NotRunning"), "Caption", Controller.IsRunning(account) ? "T2" : "T3");
     }
 
@@ -176,12 +178,15 @@ sealed class OverviewPage(MainWindow window) : Page(window)
             var running = Controller.IsRunning(account);
             var state = (FrameworkElement)StateOf(account);
             state.Width = 170;
+            // As wide as the longer of its two words, for the columns before it.
+            var open = OpenButton(account);
+            open.MinWidth = L.Turkish ? 84 : 108;
             // An account without time this week keeps the place of its bars, so that the columns stand under each other.
             var week = weeks.Values.All(w => w == null) ? null : new Border { Width = 60, Child = weeks[account.Id] };
-            var trailing = Ui.Line(16, wide ? state : null, week, Ui.Line(2, OpenButton(account),
+            var trailing = Ui.Line(16, wide ? state : null, week, Ui.Line(2, open,
                 Ui.IconButton("terminal", "Claude Code", () => Controller.OpenClaudeCode(account)).Named($"{account.Name}, Claude Code"),
                 Ui.MoreButton(() => Shell.AccountMenu(account, fromList: false), L.S($"{account.Name}, diğer", $"{account.Name}, more")))).AtEdge();
-            return Interactive(Ui.Row(Ui.Titles(account.Name, Detail(account), wrap: false), trailing, new AccountBadge(account, 32, running), minHeight: 56), account);
+            return Interactive(Ui.Row(Ui.Titles(account.Name, (wide ? null : Resting(account)) ?? Detail(account), wrap: false), trailing, new AccountBadge(account, 32, running), minHeight: 56), account);
         }));
     }
 
@@ -201,7 +206,7 @@ sealed class OverviewPage(MainWindow window) : Page(window)
             Ui.Titles(SessionsPage.TitleOf(row), $"{SessionsPage.ProjectOf(row)}, {Format.Ago(row.Session.ModifiedAt)}", wrap: false),
             SessionsPage.ResumeButton(Controller, row).AtEdge(),
             new AccountBadge(row.Profile, 24), minHeight: 52)));
-        return Ui.Group(L.S("Son oturumlar", "Recent sessions"), card, action: Ui.Link(L.S("Tümü", "All"), () => Shell.ShowPage("sessions")));
+        return Ui.Group(L.S("Son oturumlar", "Recent sessions"), card, more: (L.S("Bütün oturumlar", "All sessions"), () => Shell.ShowPage("sessions")));
     }
 
     /// <summary>The week of every account, also of one that went into the archive since: its hours count in the Timesheet as well.</summary>
@@ -230,9 +235,9 @@ sealed class OverviewPage(MainWindow window) : Page(window)
         var legend = Ui.Stack(4, weeks.Take(6).Select(w => (UIElement)Ui.IconText(Charts.Swatch(w.Account.Color), Ui.Text(w.Account.Name, "Caption").Tip(w.Account.Name), 8)).ToArray());
         legend.VerticalAlignment = VerticalAlignment.Bottom;
         legend.MaxWidth = 130;
-        var numbers = new DockPanel { LastChildFill = false, Children = { Ui.Stack(0, Ui.Duration(weeks.Sum(w => w.Days.Sum()), "Number"), Ui.Text(L.S("Claude önde", "Claude in front"), "Caption")).Docked(Dock.Top), legend.Docked(Dock.Bottom) } };
+        var numbers = new DockPanel { LastChildFill = false, Children = { Ui.Stack(0, Ui.Duration(weeks.Sum(w => w.Days.Sum()), "Number"), Ui.Text(L.S("Önde geçen süre", "Time in front"), "Caption")).Docked(Dock.Top), legend.Docked(Dock.Bottom) } };
         var card = Ui.Card(new DockPanel { Children = { numbers.Margin(0, 0, 20).Docked(Dock.Left), bars } }, new Thickness(20, 16, 16, 14));
         card.MinHeight = 4 * 52 + 5;
-        return Ui.Group(L.S("Bu hafta", "This week"), card, action: Ui.Link(L.S("Zaman Çizelgesi", "Timesheet"), () => Shell.ShowPage("timesheet")));
+        return Ui.Group(L.S("Bu hafta", "This week"), card, more: (L.S("Zaman Çizelgesi", "Timesheet"), () => Shell.ShowPage("timesheet")));
     }
 }

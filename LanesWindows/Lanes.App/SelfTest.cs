@@ -163,7 +163,8 @@ static class SelfTest
         void Check(string what, bool good) { ok &= good; log($"Keyboard, {what}: {(good ? "ok" : "FAILED")}, focus on {System.Windows.Input.Keyboard.FocusedElement?.GetType().Name ?? "nothing"}"); }
         async Task Type(string keys)
         {
-            System.Windows.Forms.SendKeys.SendWait(keys);
+            // From another thread: on this one WinForms' own message loop swallows Esc before WPF sees it.
+            await Task.Run(() => System.Windows.Forms.SendKeys.SendWait(keys));
             await Task.Delay(400);
         }
 
@@ -211,7 +212,7 @@ static class SelfTest
             var bindings = new ShortcutBindings();
             bindings.Set(ShortcutBindings.Defaults().For(ShortcutTarget.Palette), ShortcutTarget.Palette);
             Check("the shortcut is free", hotkeys.Apply(bindings).Count == 0);
-            await Type("^% ");
+            await Type("^%k");
             await Task.Delay(400);
             Check("the shortcut opens the search in front", palette != null && InFront(palette));
             await Type("privacy");

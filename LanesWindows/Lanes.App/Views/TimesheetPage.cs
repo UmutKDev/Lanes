@@ -64,11 +64,11 @@ sealed class TimesheetPage(MainWindow window) : Page(window)
         return Frame(L.S("Zaman Çizelgesi", "Timesheet"), Title(week), [Ui.Line(4, before, now, after), save], Ui.Stack(12, [card, .. Notes(week, used.Count > 0, ByCode(used))]));
     }
 
-    /// <summary>"21–27 Aralık", "28 Aralık – 3 Ocak 2027".</summary>
+    /// <summary>"21–27 Aralık", "28 Aralık – 3 Ocak 2027"; in English "December 21–27", "December 28 – January 3, 2027".</summary>
     static string Title(DateTime monday)
     {
         var sunday = monday.AddDays(6);
-        return monday.Month == sunday.Month ? $"{monday.Day}–{Format.Date(sunday)}" : $"{Format.Date(monday)} – {Format.Date(sunday)}";
+        return monday.Month == sunday.Month ? Format.Date(sunday, $"{monday.Day}–{sunday.Day}") : $"{Format.Date(monday)} – {Format.Date(sunday)}";
     }
 
     /// <summary>Archived accounts count too: their time was spent all the same.</summary>
@@ -270,7 +270,7 @@ sealed class TimesheetPage(MainWindow window) : Page(window)
     UIElement Summary(DateTime week, double[] totals, bool byCode)
     {
         var total = new Viewbox { Child = Ui.Duration(totals.Sum(), "Hero"), StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left };
-        var parts = Ui.Stack(0, total, Ui.Text(byCode ? "Claude Code" : L.S("Claude önde", "Claude in front"), "Caption"));
+        var parts = Ui.Stack(0, total, Ui.Text(byCode ? "Claude Code" : L.S("Önde geçen süre", "Time in front"), "Caption"));
         if (Comparison(week, totals, byCode) is { } comparison) parts.Children.Add(Ui.Hint(comparison).Margin(0, 10));
         return parts.Margin(16, 14, 8, 0);
     }

@@ -160,12 +160,18 @@ public sealed class ProfileStore(string filePath)
         return library;
     }
 
+    /// <summary>The list as it was one change earlier, for when the file can't be understood. Null when there is none.</summary>
+    public ProfileLibrary? LoadBackup()
+    {
+        try { return File.Exists(BackupPath) ? new ProfileStore(BackupPath).Load() : null; }
+        catch (Exception e) when (e is JsonException or ProfileStoreException or IOException or UnauthorizedAccessException) { return null; }
+    }
+
     /// <summary>Saves the library. Returns where an unreadable old file was moved, or null.</summary>
     public string? Save(ProfileLibrary library, DateTime? now = null)
     {
         library.Validate();
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        var json = JsonSerializer.Serialize(library, ProfileJson.Options);
         string? setAside = null;
         if (File.Exists(FilePath))
         {
@@ -179,9 +185,7 @@ public sealed class ProfileStore(string filePath)
                 setAside = SetAsideUnreadable(now ?? DateTime.Now);
             }
         }
-        var temporary = FilePath + ".tmp";
-        File.WriteAllText(temporary, json + "\n");
-        File.Move(temporary, FilePath, overwrite: true);
+        Json.WriteAtomic(FilePath, library, ProfileJson.Options);
         return setAside;
     }
 

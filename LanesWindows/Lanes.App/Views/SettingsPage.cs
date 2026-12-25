@@ -186,7 +186,7 @@ sealed class SettingsPage(MainWindow window) : Page(window)
                 return Version(L.S($"{next} indiriliyor", $"Downloading {next}"), DownloadProgress(out var bar), bar, Ui.Button(L.T("Cancel"), Updater.CancelDownload));
 
             case Updater.Phase.Starting:
-                var starting = L.S("Kurulum başlıyor, Lanes birazdan yeniden açılacak", "The installer is starting. Lanes will be back in a moment");
+                var starting = L.S("Kurulum başlıyor. Lanes birazdan yeniden açılacak.", "The installer is starting. Lanes will be back in a moment.");
                 return Version(next, Ui.Text(starting, "Caption", wrap: true), Ui.Progress(null, starting));
 
             case Updater.Phase.CheckFailed:

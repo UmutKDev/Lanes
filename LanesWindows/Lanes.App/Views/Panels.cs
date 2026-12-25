@@ -11,7 +11,8 @@ sealed class TilePanel(double minWidth, double gap, int maxColumns = 2) : Panel
     protected override Size MeasureOverride(Size available)
     {
         var columns = Columns(available.Width);
-        var each = double.IsInfinity(available.Width) ? minWidth : (available.Width - gap * (columns - 1)) / columns;
+        // Whole pixels as below: a tile measured a fraction wider than its place would lose its right edge.
+        var each = double.IsInfinity(available.Width) ? minWidth : Math.Floor((available.Width - gap * (columns - 1)) / columns);
         double height = 0;
         for (var i = 0; i < InternalChildren.Count; i += columns)
         {
@@ -183,7 +184,7 @@ sealed class ExtraPanel : Panel
         var both = main.DesiredSize.Width + gap + extra.DesiredSize.Width;
         fits = both <= available.Width + 0.5;
         // The height counts the extra in any case, so that neighbours stay equal.
-        return new Size(fits ? both : main.DesiredSize.Width, Math.Max(main.DesiredSize.Height, extra.DesiredSize.Height));
+        return new Size(Math.Min(fits ? both : main.DesiredSize.Width, available.Width), Math.Max(main.DesiredSize.Height, extra.DesiredSize.Height));
     }
 
     protected override Size ArrangeOverride(Size final)

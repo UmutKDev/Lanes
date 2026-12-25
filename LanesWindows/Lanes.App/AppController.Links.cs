@@ -28,6 +28,8 @@ sealed partial class AppController
         var now = DateTime.Now;
         if (id == frontNow) return;
         if (frontNow != null && Settings.TracksFrontTime) FrontTime.Record(frontNow, frontSince, now);
+        // It was in use until now, not only when it came to the front.
+        if (frontNow != null) NoteFront(Library.Find(frontNow));
         frontNow = id;
         frontSince = now;
         if (id != null) NoteFront(Library.Find(id));
@@ -46,6 +48,8 @@ sealed partial class AppController
         {
             if (frontNow != null && Settings.TracksFrontTime) FrontTime.Record(frontNow, frontSince, lastLook);
             frontSince = now;
+            // The minute between two saves must not wait until the clock reaches its old time again.
+            if (now < lastLook) { lastTimeSave = now; lastProjectScan = DateTime.MinValue; }
         }
         lastLook = now;
     }
@@ -115,12 +119,12 @@ sealed partial class AppController
         if (link.FinishesAFlow)
         {
             // A sign-in or connector return goes to the account that started it.
-            (target, reason) = LinkRules.FlowTarget(lastFrontId, lastFrontAt, now, Library);
+            (target, reason) = LinkRules.FlowTarget(lastFrontId, lastFrontId == frontNow ? now : lastFrontAt, now, Library);
             if (target != null && !target.IsDefault && !IsRunning(target)) (target, reason) = (Library.DefaultProfile, new LinkReason(LinkReasonKind.DefaultAccount));
         }
         else if (link.Kind is { } kind)
         {
-            (target, reason) = Settings.LinkRules.Decide(kind, source, now, LinkFrontAccountId(), Library);
+            (target, reason) = Settings.LinkRules.Decide(kind, source, now, LinkFrontAccountId(), Library, LinkWords.Title);
         }
         else
         {

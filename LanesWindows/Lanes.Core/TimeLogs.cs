@@ -30,11 +30,12 @@ public sealed class FrontTimeLog
     public double Seconds(string id, int days, DateTime now) =>
         Enumerable.Range(0, Math.Max(days, 0)).Sum(offset => Seconds(id, now.Date.AddDays(-offset)));
 
-    public void Prune(DateTime now, ISet<string> keeping)
+    /// <param name="keeping">The accounts whose time stays; null keeps all of them.</param>
+    public void Prune(DateTime now, ISet<string>? keeping)
     {
         var kept = Enumerable.Range(0, KeptDays).Select(o => DayKey(now.Date.AddDays(-o))).ToHashSet();
         Days = Days.Where(kv => kept.Contains(kv.Key))
-            .ToDictionary(kv => kv.Key, kv => kv.Value.Where(a => keeping.Contains(a.Key)).ToDictionary(a => a.Key, a => a.Value));
+            .ToDictionary(kv => kv.Key, kv => kv.Value.Where(a => keeping?.Contains(a.Key) != false).ToDictionary(a => a.Key, a => a.Value));
     }
 
     public static string Describe(double seconds)
@@ -77,11 +78,12 @@ public sealed class ProjectTimeLog
     public Dictionary<string, double> Projects(string id, DateTime day) =>
         Days.TryGetValue(FrontTimeLog.DayKey(day), out var d) && d.TryGetValue(id, out var a) ? a : new();
 
-    public void Prune(DateTime now, ISet<string> keeping)
+    /// <param name="keeping">The accounts whose time stays; null keeps all of them.</param>
+    public void Prune(DateTime now, ISet<string>? keeping)
     {
         var kept = Enumerable.Range(0, KeptDays).Select(o => FrontTimeLog.DayKey(now.Date.AddDays(-o))).ToHashSet();
         Days = Days.Where(kv => kept.Contains(kv.Key))
-            .ToDictionary(kv => kv.Key, kv => kv.Value.Where(a => keeping.Contains(a.Key)).ToDictionary(a => a.Key, a => a.Value));
+            .ToDictionary(kv => kv.Key, kv => kv.Value.Where(a => keeping?.Contains(a.Key) != false).ToDictionary(a => a.Key, a => a.Value));
     }
 }
 
@@ -157,7 +159,7 @@ public sealed class Timesheet
             .Concat(DaysOfWeek.Select(FrontTimeLog.DayKey)).Append(CoreText.L("Toplam (dk)", "Total (min)")))).Append('\n');
         foreach (var a in UsedAccounts)
         {
-            sb.Append(Row([Field(a.Name), "", CoreText.L("Claude önde", "Claude in front")], a.Front)).Append('\n');
+            sb.Append(Row([Field(a.Name), "", CoreText.L("Önde geçen süre", "Time in front")], a.Front)).Append('\n');
             foreach (var p in a.Projects.Where(p => p.Total >= 60)) sb.Append(Row([Field(a.Name), Field(p.Name), "Claude Code"], p.Seconds)).Append('\n');
         }
         return sb.ToString();

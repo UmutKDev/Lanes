@@ -165,12 +165,14 @@ public sealed class LinkRules
     /// the kind, then the fallback. "The account in front" means the Lanes
     /// account that was in front last; with none, the main account.
     /// </summary>
-    public (Profile? Profile, LinkReason Reason) Decide(LinkKind kind, string? sourceApp, DateTime now, string? frontmost, ProfileLibrary library)
+    /// <param name="title">What the user knows a rule by, when that isn't its stored name.</param>
+    public (Profile? Profile, LinkReason Reason) Decide(LinkKind kind, string? sourceApp, DateTime now, string? frontmost, ProfileLibrary library, Func<LinkRule, string>? title = null)
     {
+        title ??= rule => rule.Name;
         foreach (var rule in Rules.Where(r => r.Matches(kind, sourceApp, now)))
         {
-            if (rule.TargetProfileId == null) return FrontOrDefault(frontmost, library, new(LinkReasonKind.Rule, rule.Name));
-            if (Usable(library.Find(rule.TargetProfileId)) is { } p) return (p, new(LinkReasonKind.Rule, rule.Name));
+            if (rule.TargetProfileId == null) return FrontOrDefault(frontmost, library, new(LinkReasonKind.Rule, title(rule)));
+            if (Usable(library.Find(rule.TargetProfileId)) is { } p) return (p, new(LinkReasonKind.Rule, title(rule)));
         }
         LinkReason? reason = ByKind.ContainsKey(kind) ? new(LinkReasonKind.Kind, LinkKind: kind) : FallbackProfileId == null ? null : new(LinkReasonKind.Fallback);
         var target = TargetFor(kind);
@@ -237,16 +239,19 @@ public sealed class LinkLog
         Prune(now);
     }
 
-    public void Prune(DateTimeOffset now)
+    /// <summary>Drops what is too old. True when there was something to drop.</summary>
+    public bool Prune(DateTimeOffset now)
     {
-        var cutoff = now - Retention;
+        var (cutoff, before) = (now - Retention, Entries.Count);
         Entries = Entries.Where(e => e.ReceivedAt >= cutoff).OrderByDescending(e => e.ReceivedAt).Take(MaximumEntries).ToList();
+        return Entries.Count < before;
     }
 
     public static LinkLog Load(string path, DateTimeOffset now)
     {
         var log = Json.LoadOrNew<LinkLog>(path);
-        log.Prune(now);
+        try { if (log.Prune(now)) log.Save(path); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* the next save drops them */ }
         return log;
     }
 

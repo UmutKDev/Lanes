@@ -24,13 +24,15 @@ sealed partial class AppController
             if (Settings.TracksFrontTime) FrontTime.Record(frontNow, frontSince, lastTimeSave);
             frontSince = lastTimeSave;
         }
-        var keep = Library.Profiles.Select(p => p.Id).ToHashSet();
+        // A list that couldn't be read says nothing about which accounts are gone.
+        var keep = LoadError == null ? Library.Profiles.Select(p => p.Id).ToHashSet() : null;
         FrontTime.Prune(DateTime.Now, keep);
         ProjectTime.Prune(DateTime.Now, keep);
         try
         {
             Json.WriteAtomic(DataFile("front-time.json"), FrontTime);
             Json.WriteAtomic(DataFile("project-time.json"), ProjectTime);
+            if (LinkLog.Prune(DateTimeOffset.Now)) LinkLog.Save(DataFile("link-log.json"));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Trace.WriteLine("Time logs: " + e.Message); }
     }
@@ -104,7 +106,7 @@ sealed partial class AppController
             foreach (var session in ClaudeCodeSessionList.Read(projects).Sessions.Where(s => DateTime.Now - s.ModifiedAt < TimeSpan.FromMinutes(2)).OrderBy(s => s.ModifiedAt))
             {
                 var key = profile.Id + "/" + session.Id;
-                if (projectFileTimes.TryGetValue(key, out var seen) && seen >= session.ModifiedAt) continue;
+                if (projectFileTimes.TryGetValue(key, out var seen) && seen == session.ModifiedAt) continue;
                 projectFileTimes[key] = session.ModifiedAt;
                 var project = profile.Id + "/" + session.ProjectFolderName;
                 ProjectTime.RecordWrite(profile.Id, session.ProjectFolderName, session.ModifiedAt, lastProjectWrites.TryGetValue(project, out var last) ? last : null);

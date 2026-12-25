@@ -17,8 +17,15 @@ static class Format
     public static string ShortDay(DateTime d) => (L.Turkish ? ShortDaysTr : ShortDaysEn)[(int)d.DayOfWeek];
     public static string Month(DateTime d) => (L.Turkish ? MonthsTr : MonthsEn)[d.Month - 1];
 
-    /// <summary>"25 Aralık", or "25 Aralık 2025" when it is another year.</summary>
-    public static string Date(DateTime d) => $"{d.Day} {Month(d)}" + (d.Year != DateTime.Today.Year ? " " + d.Year : "");
+    /// <summary>"25 Aralık", or "25 Aralık 2025" when it is another year. In English "December 25" and "December 25, 2025".</summary>
+    public static string Date(DateTime d) => Date(d, $"{d.Day}");
+
+    /// <param name="days">What stands for the day, such as "21–27" for a week.</param>
+    public static string Date(DateTime d, string days)
+    {
+        var otherYear = d.Year != DateTime.Today.Year;
+        return L.Turkish ? $"{days} {Month(d)}" + (otherYear ? $" {d.Year}" : "") : $"{Month(d)} {days}" + (otherYear ? $", {d.Year}" : "");
+    }
 
     /// <summary>"14.30" in Turkish, "14:30" in English.</summary>
     public static string Time(DateTime d) => Time(d.Hour * 60 + d.Minute);

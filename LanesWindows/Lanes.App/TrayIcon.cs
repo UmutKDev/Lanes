@@ -60,7 +60,7 @@ sealed class TrayIcon : IDisposable
         foreach (var account in controller.Library.ActiveProfiles)
         {
             var resting = account.IsResting(DateTimeOffset.Now) && account.LimitedUntil != null;
-            var state = resting ? L.S($"bitiş {Format.Until(account.LimitedUntil!.Value)}", $"until {Format.Until(account.LimitedUntil!.Value)}")
+            var state = resting ? L.S($"Dinleniyor, bitiş {Format.Until(account.LimitedUntil!.Value)}", $"Resting until {Format.Until(account.LimitedUntil!.Value)}")
                 : controller.IsRunning(account) ? L.T("Running") : "";
             menu.Account(account, () => controller.Open(account), state, filled: controller.IsRunning(account));
         }

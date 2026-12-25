@@ -68,13 +68,16 @@ public sealed class ShortcutBindings
         ByTarget[target] = shortcut;
     }
 
-    /// <summary>The default set: Ctrl+Alt+L opens the panel, Ctrl+Alt+Space the palette.</summary>
+    /// <summary>
+    /// The default set: Ctrl+Alt+L opens the panel, Ctrl+Alt+K the palette, which is Ctrl+K inside
+    /// Lanes. Ctrl+Alt+Space is taken: Claude itself opens its quick entry with it.
+    /// </summary>
     public static ShortcutBindings Defaults() => new()
     {
         ByTarget =
         {
             [ShortcutTarget.Panel] = new KeyShortcut(0x4C, ShortcutModifiers.Control | ShortcutModifiers.Alt, "L"),
-            [ShortcutTarget.Palette] = new KeyShortcut(0x20, ShortcutModifiers.Control | ShortcutModifiers.Alt, "Space"),
+            [ShortcutTarget.Palette] = new KeyShortcut(0x4B, ShortcutModifiers.Control | ShortcutModifiers.Alt, "K"),
         },
     };
 

@@ -21,6 +21,18 @@ Desteklenen Claude, claude.ai/download adresinden ya da `winget install Anthropi
 - **Chrome/Edge eklentisi:** `lanes-browser-host.exe`, Mac'teki yardımcıyla aynı iletileri konuşur. Oturumlar `%LOCALAPPDATA%\Lanes\BrowserVault` altında DPAPI ile mühürlenir. Kayıt anahtarları `HKCU\Software\<tarayıcı>\NativeMessagingHosts\com.umutkdev.lanes`.
 - **`lanes://`:** `lanes://open?account=<ad>` ve `lanes://show?page=<sayfa>`.
 
+## Arayüz
+
+Görünüm Windows 11'i örnek alır: Mica zemin, solda gezinme, kartlar, açık ve koyu tema, yüksek karşıtlık. Bütün arayüz C# koduyla kurulur. Renkler, yazı stilleri ve düğmeler `Lanes.App/Theme` klasöründe, ortak parçalar `Views/Ui.cs` dosyasında durur. Yazı tipleri (Inter ve Geist Mono) uygulamayla gelir, bu yüzden Windows 10'da da aynı görünür.
+
+Bir değişikliğin nasıl göründüğüne hesap açmadan bakabilirsin. Lanes bu komutla uydurma hesaplarla her sayfayı ve pencereyi çizer:
+
+```powershell
+Lanes.exe --preview resimler --theme dark --lang en --size 960x700 --only overview,links*
+```
+
+Yalnız klasör zorunlu. Seçenekleri yazmazsan bütün ekranlar açık ve koyu temada Türkçe çizilir.
+
 ## Derleme
 
 Gerekenler: .NET 10 SDK. Kurulum dosyası için Inno Setup 6.
@@ -42,7 +54,8 @@ GitHub Actions'taki **Windows** iş akışı her değişiklikte şunları gerçe
 - Kurulum dosyasını sessizce kurar, dosyaları ve Başlat menüsü kısayolunu denetler, sonra kaldırır.
 - Kancayı çalıştırıp olay dosyasını, tarayıcı yardımcısıyla `hello` ve kasa gidiş dönüşünü denetler (kasa dosyasında düz metin olmamalı).
 - Lanes'i yönlendirme açıkken başlatır, `claude://` anahtarını aldığını ve bir bağlantıyı Claude'a ilettiğini, kaldırma temizliğinin anahtarı geri verdiğini denetler.
-- `Lanes.exe --self-test <klasör>` ile gerçek Claude'da üç hesap açar; görev çubuğu kimliğini, simgeyi, klasörleri ve yeniden açmanın yeni kopya başlatmadığını denetler. Sonra her sayfanın resmini çıkarır.
+- `Lanes.exe --self-test <klasör>` ile gerçek Claude'da üç hesap açar; görev çubuğu kimliğini, simgeyi, klasörleri ve yeniden açmanın yeni kopya başlatmadığını denetler. Sayfaları klavyeyle gezer, bir iletişim kutusuna ve başka bir programın üstünde açılan aramaya yazı yazar, tek pencerenin gerçek bir Claude'u yerine oturttuğuna bakar.
+- `--preview` ile bütün ekranları çizer ve resimleri iş akışının çıktısına ekler.
 
 `tools/probe.ps1`, Claude'un yeni bir sürümünün ayrı klasörlü kopyaları hâlâ açıp açmadığını Lanes olmadan denetler.
 

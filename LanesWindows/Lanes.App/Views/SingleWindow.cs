@@ -196,16 +196,22 @@ sealed class SingleWindow : Window
     /// </summary>
     void UserMoves(uint what, IntPtr hwnd)
     {
-        if (hwnd != pinned || pinned == IntPtr.Zero) return;
-        userMoves = what == Native.EVENT_SYSTEM_MOVESIZESTART;
-        if (userMoves) return;
+        // The end counts for every window, because another account may have been chosen in between.
+        userMoves = what == Native.EVENT_SYSTEM_MOVESIZESTART && hwnd == pinned;
+        if (userMoves || hwnd != pinned || pinned == IntPtr.Zero) return;
         if (CanPin && WindowState == WindowState.Normal)
         {
+            // Dropped at the top of the screen: Windows maximised Claude, so Lanes becomes that big too.
+            if (Native.IsZoomed(hwnd)) { WindowState = WindowState.Maximized; Pin(); return; }
             var (now, place) = Place(hwnd);
             var own = new WindowInteropHelper(this).Handle;
             Native.GetWindowRect(own, out var lanes);
             var (left, top) = (lanes.Left + now.Left - place.Left, lanes.Top + now.Top - place.Top);
             var (right, bottom) = (lanes.Right + now.Right - place.Right, lanes.Bottom + now.Bottom - place.Bottom);
+            // Claude may stand right at the edge. The strip and the accounts around it must stay on the screen.
+            var area = System.Windows.Forms.Screen.FromHandle(hwnd).WorkingArea;
+            top = Math.Max(top, area.Top);
+            if (Native.VisibleRect(hwnd).Left >= area.Left) left = Math.Max(left, area.Left);
             Native.SetWindowPos(own, IntPtr.Zero, left, top, right - left, bottom - top, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
         }
         Pin();

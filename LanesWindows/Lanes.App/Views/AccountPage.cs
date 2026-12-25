@@ -61,7 +61,7 @@ sealed class AccountPage(MainWindow window, string id) : Page(window)
 
         var look = Ui.Rows(
             Ui.Row(L.T("Name"), trailing: name),
-            Ui.Row(L.T("Color"), trailing: AccountFields.Colors(account.Color, color => Edit(p => p.Color = color))),
+            Ui.Row(L.T("Color"), trailing: AccountFields.Colors(account.Color, color => Edit(p => p.Color = color)).Margin(-4, 0, -4, 0)),
             Ui.Row(L.T("Letter"), trailing: letter),
             Ui.Row(L.S("Hesap türü", "Account type"), trailing: AccountFields.Type(account.AccountClass, value => Edit(p => p.AccountClass = value), field)),
             Ui.Row(L.S("Not", "Note"), trailing: note));
@@ -98,7 +98,7 @@ sealed class AccountPage(MainWindow window, string id) : Page(window)
             Add(Ui.Group(L.S("Son oturumlar", "Recent sessions"), Ui.Rows(rows.Select(row => Ui.Row(
                 Ui.Titles(SessionsPage.TitleOf(row), $"{SessionsPage.ProjectOf(row)}, {Format.Ago(row.Session.ModifiedAt)}", wrap: false),
                 SessionsPage.ResumeButton(Controller, row).AtEdge(), minHeight: 52))),
-                action: Ui.Link(L.S("Tümü", "All"), () => Shell.ShowPage("sessions:" + id))));
+                more: (L.S("Bu hesabın bütün oturumları", "All sessions of this account"), () => Shell.ShowPage("sessions:" + id))));
 
         var scenes = Controller.Library.Scenes.Where(s => s.ProfileIds.Contains(id)).Select(s => s.Name).ToList();
         var rules = Controller.Settings.LinkRules;
@@ -191,7 +191,7 @@ sealed class AccountPage(MainWindow window, string id) : Page(window)
         var domains = Ui.Input(string.Join(", ", account.ExpectedEmailDomains), L.S("sirket.com", "company.com"),
             text => Edit(p => p.ExpectedEmailDomains = text.Split(',', ';', ' ').Select(d => d.Trim()).Where(d => d.Length > 0).Distinct().ToList()), field, L.S("Beklenen alan adı", "Expected domain"));
         var yours = Ui.Rows(
-            Ui.Row(L.S("E-posta", "Email"), L.S("Hesapları ayırt etmen için. Lanes bu adrese bir şey göndermez.", "To tell accounts apart. Lanes never writes to it."), email),
+            Ui.Row(L.S("E-posta", "Email"), L.S("Hesapları ayırt etmen için. Lanes bu adrese bir şey göndermez.", "To tell accounts apart. Lanes never sends anything to it."), email),
             Ui.Row(L.S("Beklenen alan adı", "Expected domain"), L.S("Claude Code'a başka bir adresle giriş yapılmışsa Lanes uyarır.", "Lanes warns you when Claude Code is signed in with another address."), domains));
 
         var code = ClaudeCodeAccount.Read(Controller.Paths.ClaudeCodeAccountFile(account));
@@ -302,7 +302,7 @@ sealed class AddAccountDialog : Dialog
         foreach (var step in new[]
         {
             L.S("Google yerine e-posta adresinle devam et.", "Continue with your email address, not with Google."),
-            L.S("Gelen e-postadaki bağlantıya tıklama, o ana hesapta açılır.", "Don't click the link in the email. It opens in the main account."),
+            L.S("Gelen e-postadaki bağlantıya tıklama. Bağlantı ana hesapta açılır.", "Don't click the link in the email. It opens in the main account."),
             L.S("E-postadaki kodu yeni pencereye yaz.", "Type the code from the email into the new window."),
         })
         {

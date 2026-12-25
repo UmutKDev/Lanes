@@ -20,6 +20,7 @@ sealed partial class AppController
     public LanesSettings Settings { get; private set; } = new();
     public ClaudeInstallation Installation { get; private set; } = new ClaudeInstallation.Missing();
     public IReadOnlyList<RunningInstance> Running { get; private set; } = [];
+    /// <summary>Why the account list isn't the saved one, as a sentence for the user.</summary>
     public string? LoadError { get; private set; }
     public FrontTimeLog FrontTime { get; private set; } = new();
     public ProjectTimeLog ProjectTime { get; private set; } = new();
@@ -121,24 +122,60 @@ sealed partial class AppController
 
     void Load()
     {
-        try
+        for (var tries = 1; ; tries++)
         {
-            Library = Store.Load();
-        }
-        catch (Exception e) when (e is System.Text.Json.JsonException or ProfileStoreException)
-        {
-            LoadError = e.Message;
-            Library = new ProfileLibrary();
+            try { Library = Store.Load(); break; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // A backup or a virus scanner has it for a moment. The list is fine, so nothing may take its place.
+                Trace.WriteLine("Account list: " + e.Message);
+                if (tries < 5) { Thread.Sleep(150); continue; }
+                listHeld = true;
+                LoadError = L.S("Başka bir program dosyayı kullanıyor. Lanes yeniden deniyor.", "Another program is using the file. Lanes keeps trying.");
+                Library = Store.LoadBackup() ?? new ProfileLibrary();
+                Library.EnsureDefaultProfile(L.T("MainAccount"));
+                return;
+            }
+            catch (Exception e) when (e is System.Text.Json.JsonException or ProfileStoreException)
+            {
+                Trace.WriteLine("Account list: " + e.Message);
+                var backup = Store.LoadBackup();
+                LoadError = backup != null ? L.S("Lanes eski dosyayı kendi klasöründe sakladı ve son yedeği kullandı.", "Lanes kept the old file in its folder and used its last backup.")
+                    : L.S("Lanes eski dosyayı kendi klasöründe sakladı ve boş bir listeyle başladı.", "Lanes kept the old file in its folder and started with an empty list.");
+                Library = backup ?? new ProfileLibrary();
+                Library.EnsureDefaultProfile(L.T("MainAccount"));
+                Save();
+                return;
+            }
         }
         if (Library.EnsureDefaultProfile(L.T("MainAccount"))) Save();
     }
 
-    public void Save()
+    /// <summary>The list is there but another program holds it. Nothing is saved over it meanwhile.</summary>
+    bool listHeld;
+
+    void ReadHeldList()
     {
-        Write(() => Store.Save(Library));
+        if (!listHeld) return;
+        try { Library = Store.Load(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or ProfileStoreException) { return; }
+        (listHeld, LoadError) = (false, null);
+        if (sideEffects) ApplyIntegrations();
+        Changed?.Invoke();
+    }
+
+    /// <summary>False when the list couldn't be written. The user has been told then.</summary>
+    public bool Save()
+    {
+        var saved = Write(() =>
+        {
+            if (listHeld) throw new IOException("The account list hasn't been read yet.");
+            Store.Save(Library);
+        });
         ForgetSessions();
         if (sideEffects) ApplyIntegrations();
         Changed?.Invoke();
+        return saved;
     }
 
     public void SaveSettings()
@@ -155,16 +192,17 @@ sealed partial class AppController
     DateTime toldUnwritable;
 
     /// <summary>A file that can't be written, because the disk is full or another program holds it, must not end Lanes.</summary>
-    void Write(Action save)
+    bool Write(Action save)
     {
-        try { save(); }
+        try { save(); return true; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             Trace.WriteLine("Save: " + e.Message);
-            if (DateTime.Now - toldUnwritable < TimeSpan.FromMinutes(1)) return;
+            if (DateTime.Now - toldUnwritable < TimeSpan.FromMinutes(1)) return false;
             toldUnwritable = DateTime.Now;
             Notify?.Invoke(L.S("Değişiklik kaydedilemedi", "The change wasn't saved"),
                 L.S("Diskte yer olduğunu ve Lanes klasörüne yazılabildiğini denetle.", "Check that the disk has room and that Lanes can write to its folder."), null);
+            return false;
         }
     }
 
@@ -210,6 +248,7 @@ sealed partial class AppController
     void Tick()
     {
         NoticeGap();
+        ReadHeldList();
         Refresh();
         if (!sideEffects) return;
         KeepClaudeLinks();
@@ -340,11 +379,18 @@ sealed partial class AppController
     public void Delete(Profile profile)
     {
         if (profile.IsDefault || IsRunning(profile)) return;
+        var place = Library.Profiles.FindIndex(p => p.Id == profile.Id);
         Library.Remove(profile.Id);
+        if (!Save())
+        {
+            // The list on the disk still has the account, so it keeps its place, its rules and its folders.
+            Library.Profiles.Insert(place, profile);
+            Changed?.Invoke();
+            return;
+        }
         Settings.LinkRules.Prune(Library.Profiles.Select(p => p.Id).ToHashSet());
         Settings.Shortcuts.Prune(Library.Profiles.Select(p => p.Id).ToHashSet(), Library.Scenes.Select(s => s.Id).ToHashSet());
-        StoreSettings();
-        Save();
+        SaveSettings();
         foreach (var dir in new[] { Paths.DesktopDataDirectory(profile), Paths.ProfileDirectory(profile.Id) }.OfType<string>())
         {
             if (!Directory.Exists(dir)) continue;

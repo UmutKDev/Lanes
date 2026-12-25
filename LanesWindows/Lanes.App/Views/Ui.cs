@@ -254,10 +254,11 @@ static class Ui
         return Card(new RoundClip(7) { Child = stack }, 0);
     }
 
-    public static Border Hairline()
+    /// <param name="brush">"Hair" between the rows of a card, "LayerLine" on the ground of the window.</param>
+    public static Border Hairline(string brush = "Hair")
     {
         var line = new Border { Height = 1 };
-        line.SetResourceReference(Border.BackgroundProperty, "Hair");
+        line.SetResourceReference(Border.BackgroundProperty, brush);
         return line;
     }
 
@@ -298,11 +299,12 @@ static class Ui
     }
 
     /// <summary>A titled part of a page: the title, an optional explanation and action, then the content.</summary>
-    public static StackPanel Group(string title, UIElement content, string? hint = null, UIElement? action = null)
+    /// <param name="more">Where the title leads when the part shows only the beginning of another page, with that page's name.</param>
+    public static StackPanel Group(string title, UIElement content, string? hint = null, UIElement? action = null, (string Page, Action Open)? more = null)
     {
         if (hint == null)
         {
-            var head = Split(Text(title, "Group"), action);
+            var head = Split(more is { } page ? Link(Text(title, "Group"), page.Open).Tip(page.Page).Named($"{title}, {page.Page}") : Text(title, "Group"), action);
             head.MinHeight = 20;
             return Stack(8, head, content);
         }
@@ -383,12 +385,14 @@ static class Ui
     }
 
     /// <summary>A quiet text button that leads somewhere else, such as "Tümü".</summary>
-    public static Button Link(string title, Action action)
+    public static Button Link(string title, Action action) => Link(ButtonContent(title, null, false) as UIElement, action).Named(title);
+
+    static Button Link(UIElement? words, Action action)
     {
-        var button = new Button { Content = Line(4, ButtonContent(title, null, false) as UIElement, new Glyph("chevR", 12).Margin(0, 1)), HorizontalAlignment = HorizontalAlignment.Left };
+        var button = new Button { Content = Line(4, words, new Glyph("chevR", 12).Margin(0, 1)), HorizontalAlignment = HorizontalAlignment.Left };
         button.SetResourceReference(FrameworkElement.StyleProperty, "Button.Link");
         button.Click += (_, _) => action();
-        return button.Named(title);
+        return button;
     }
 
     // MARK: Choices

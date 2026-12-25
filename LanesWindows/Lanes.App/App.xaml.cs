@@ -96,7 +96,7 @@ public partial class App : Application
 
         if (args.OpenProfileId != null || args.Link != null || args.LanesAddress != null) Handle(args);
         else if (!controller.Settings.FinishedTour && !updateFailed) ShowTour();
-        else if (!args.StartHidden && !controller.Settings.SingleWindow) ShowWindow(args.Page);
+        else if (!args.StartHidden && (updateFailed || !controller.Settings.SingleWindow)) ShowWindow(args.Page);
         if (updateFailed) _ = Updater.ReportFailure(controller);
         _ = Updater.CheckInBackground(controller, (title, body) => tray.ShowNotification(title, body, () => ShowWindow("settings:updates")));
         DispatcherUnhandledException += Survive;
@@ -293,7 +293,8 @@ public partial class App : Application
         {
             // Lets the running Lanes bring a Claude window forward for us.
             Native.AllowSetForegroundWindow(Native.ASFW_ANY);
-            using var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.Out, PipeOptions.CurrentUserOnly);
+            // To a Lanes started as administrator the pipe looks like someone else's. The server only takes this user's programs either way.
+            using var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.Out, Environment.IsPrivilegedProcess ? PipeOptions.None : PipeOptions.CurrentUserOnly);
             pipe.Connect(2000);
             using var writer = new StreamWriter(pipe);
             writer.WriteLine(message);

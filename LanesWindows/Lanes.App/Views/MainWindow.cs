@@ -225,7 +225,7 @@ sealed class MainWindow : Window
             return;
         }
         var scenes = Controller.Library.Scenes.Where(s => s.ProfileIds.Contains(account.Id)).Select(s => s.Name).ToList();
-        var rules = Controller.Settings.LinkRules.Rules.Where(r => r.TargetProfileId == account.Id).Select(r => r.Name).ToList();
+        var rules = Controller.Settings.LinkRules.Rules.Where(r => r.TargetProfileId == account.Id).Select(LinkWords.Title).ToList();
         var affected = Ui.Stack(4,
             scenes.Count > 0 ? Ui.Hint(L.S($"Şu sahnelerden de çıkar: {string.Join(", ", scenes)}.", $"It is also removed from these scenes: {string.Join(", ", scenes)}.")) : null,
             rules.Count > 0 ? Ui.Hint(L.S($"Şu bağlantı kuralları da silinir: {string.Join(", ", rules)}.", $"These link rules are deleted too: {string.Join(", ", rules)}.")) : null);

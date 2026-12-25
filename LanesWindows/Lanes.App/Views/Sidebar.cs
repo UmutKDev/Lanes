@@ -61,7 +61,7 @@ sealed class Sidebar(MainWindow window) : LiveView
         var all = new Grid { Margin = new Thickness(8, 0, 8, 8), RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition(), new RowDefinition { Height = GridLength.Auto } } };
         var list = new ScrollViewer { Content = top, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
         // With many accounts the list goes on under the rows at the bottom; a line shows where.
-        var edge = Ui.Hairline().Margin(8);
+        var edge = Ui.Hairline("LayerLine").Margin(8, 0, 8);
         edge.VerticalAlignment = VerticalAlignment.Bottom;
         void ShowEdge() => edge.Visibility = list.VerticalOffset < list.ScrollableHeight - 1 ? Visibility.Visible : Visibility.Hidden;
         list.ScrollChanged += (_, _) => ShowEdge();
@@ -99,7 +99,7 @@ sealed class Sidebar(MainWindow window) : LiveView
 
     UIElement Title(string title, UIElement? action = null)
     {
-        if (IsRail) return Ui.Hairline().Margin(8, 8, 8, 8);
+        if (IsRail) return Ui.Hairline("LayerLine").Margin(8, 8, 8, 8);
         var line = Ui.Split(Ui.Text(title, "Label", "T3"), action);
         line.Height = 28;
         return line.Margin(10, 12, 4, 2);

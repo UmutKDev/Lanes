@@ -179,7 +179,7 @@ sealed class TourWindow : Window
             L.S("Yeni hesabın Claude'u ayrı bir pencerede açılır. Orada bir kez giriş yaparsın.", "A new account's Claude opens in its own window. You sign in there once."),
             (Number(1), L.S("E-posta adresinle devam et", "Continue with your email address"), L.S("Google ile giriş ana hesaba dönebilir.", "Google may bring you back to the main account.")),
             (Number(2), L.S("E-postadaki bağlantıya tıklama", "Don't click the link in the email"), L.S("Bağlantı ana hesapta açılır.", "It opens in the main account.")),
-            (Number(3), L.S("Gelen kodu yeni pencereye yaz", "Type the code into the new window"), L.S("Kod her zaman doğru hesaba giriş yapar.", "The code always signs in to the right account.")));
+            (Number(3), L.S("Gelen kodu yeni pencereye yaz", "Type the code into the new window"), L.S("Kodla her zaman doğru hesaba giriş yaparsın.", "With the code you always sign in to the right account.")));
     }
 
     UIElement More() => Words(L.S("Gerisi elinin altında", "The rest is close by"),
@@ -345,7 +345,7 @@ sealed class TourWindow : Window
         }).ToArray());
         digits.HorizontalAlignment = HorizontalAlignment.Center;
         var title = Ui.Text(L.S("Kodu gir", "Enter the code"), "Subtitle");
-        var about = Ui.Text(L.S("Az önce e-postana geldi", "It just came to your email"), "Caption");
+        var about = Ui.Text(L.S("Az önce e-postana geldi", "We just emailed it to you"), "Caption");
         title.HorizontalAlignment = about.HorizontalAlignment = HorizontalAlignment.Center;
         var form = Ui.Stack(0, title, about.Margin(0, 2), digits.Margin(0, 16));
         form.VerticalAlignment = VerticalAlignment.Center;

@@ -19,8 +19,8 @@ sealed class PrivacyPage(MainWindow window) : Page(window)
         var reads = Ui.Rows(
             Fact("person", L.S("Hangi hesapla giriş yapıldığı", "Who is signed in"), L.S("Claude Code'un `.claude.json` dosyasından e-posta ve hesap numarası, Claude'un `config.json` dosyasından hesap numarası.",
                 "The email and account number in Claude Code's `.claude.json`, and the account number in Claude's `config.json`.")),
-            Fact("history", L.S("Oturum listesi", "Session list"), L.S("`.jsonl` dosyalarının yalnız adı ve zamanı, Code sekmesinin yalnız başlıkları. Bir oturumu başka bir hesaba kopyalarken dosyasının tamamını kopyalar.",
-                "Only the names and times of `.jsonl` files, and only the titles in the Code tab. When you copy a session to another account, its whole file is copied.")),
+            Fact("history", L.S("Oturum listesi", "Session list"), L.S("`.jsonl` dosyalarının yalnız adı ve zamanı, Code sekmesinin yalnız başlıkları. Projenin klasörünü bulmak için diskteki klasörlerin adlarına bakar. Bir oturumu başka bir hesaba kopyalarken bütün dosyalarını ve Code sekmesindeki kaydını kopyalar.",
+                "Only the names and times of `.jsonl` files, and only the titles in the Code tab. To find a project's folder it looks at the names of folders on the disk. When you copy a session to another account, all its files and its record in the Code tab are copied.")),
             Fact("window", L.S("Açık pencereler", "Open windows"), L.S("Hangi Claude pencerelerinin açık olduğu ve hangi programın önde durduğu. Pencerelerin içindekilere bakmaz.",
                 "Which Claude windows are open and which program is in front. It never looks at what a window shows.")));
 

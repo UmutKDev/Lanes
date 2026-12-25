@@ -83,6 +83,34 @@ public class ProfileTests
     }
 
     [Fact]
+    public void TheBackupHasTheListOneChangeEarlier()
+    {
+        var dir = Directory.CreateTempSubdirectory().FullName;
+        var store = new ProfileStore(Path.Combine(dir, "profiles.json"));
+        Assert.Null(store.LoadBackup());
+        var library = new ProfileLibrary();
+        library.EnsureDefaultProfile("Ana hesap");
+        library.Add(Profile.Create("İş", ProfileColor.Blue));
+        store.Save(library);
+        library.Add(Profile.Create("Müşteri", ProfileColor.Red));
+        store.Save(library);
+
+        // What a power cut can leave behind.
+        File.WriteAllBytes(store.FilePath, new byte[200]);
+        Assert.ThrowsAny<JsonException>(() => store.Load());
+        var backup = store.LoadBackup()!;
+        Assert.Equal(["Ana hesap", "İş"], backup.Profiles.Select(p => p.Name));
+
+        // Saving it puts the broken file aside and leaves the backup alone.
+        Assert.NotNull(store.Save(backup));
+        Assert.Equal(2, store.Load().Profiles.Count);
+        Assert.Equal(2, store.LoadBackup()!.Profiles.Count);
+
+        File.WriteAllText(store.BackupPath, "{");
+        Assert.Null(store.LoadBackup());
+    }
+
+    [Fact]
     public void RefusesANewerFileAndTwoDefaults()
     {
         var dir = Directory.CreateTempSubdirectory().FullName;

@@ -16,13 +16,13 @@ public static class Json
         PropertyNameCaseInsensitive = true,
     };
 
-    public static void WriteAtomic<T>(string path, T value)
+    public static void WriteAtomic<T>(string path, T value, JsonSerializerOptions? options = null)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporary = path + ".tmp";
         using (var file = new FileStream(temporary, FileMode.Create, FileAccess.Write))
         {
-            file.Write(new UTF8Encoding(false).GetBytes(JsonSerializer.Serialize(value, Options) + "\n"));
+            file.Write(new UTF8Encoding(false).GetBytes(JsonSerializer.Serialize(value, options ?? Options) + "\n"));
             // On the disk before it takes the old file's place, so that a power cut leaves one of the two.
             file.Flush(flushToDisk: true);
         }

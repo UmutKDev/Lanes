@@ -125,7 +125,7 @@ public sealed record SessionHandoff(string SourceFile, string SourceFolder, stri
             }
             return true;
         }
-        catch (IOException) { return false; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
     /// <summary>Copies the session into the target through a temporary name, so a half copy never looks like a session.</summary>

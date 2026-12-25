@@ -67,10 +67,14 @@ sealed partial class AppController
     public string? MoveSession(SessionRow row, Profile target, bool continueInTerminal)
     {
         var handoff = SessionHandoff.Create(row.Session.Id, row.Session.ProjectFolderName, Paths.ProjectsDirectory(row.Profile), Paths.ProjectsDirectory(target));
-        if (handoff == null) return L.S("Bu oturum kopyalanamaz. Dosyası silinmiş olabilir.", "This session can't be copied. Its file may be gone.");
+        if (handoff == null || !File.Exists(handoff.SourceFile)) return L.S("Bu oturum kopyalanamaz. Dosyası silinmiş olabilir.", "This session can't be copied. Its file may be gone.");
         var created = new List<string>();
         var existed = File.Exists(handoff.DestinationFile);
-        if (!handoff.Copy(replaceEarlierPart: true) && !existed) return L.S("Dosyası yazılamadı. Diskte boş yer olduğundan emin ol, sonra yeniden dene.", "Its file couldn't be written. Make sure the disk has room, then try again.");
+        // A copy that has all of this session, and perhaps more, needs no new one.
+        if (!handoff.Copy(replaceEarlierPart: true) && !(existed && SessionHandoff.IsEarlierPart(handoff.SourceFile, handoff.DestinationFile)))
+            return existed && !SessionHandoff.IsEarlierPart(handoff.DestinationFile, handoff.SourceFile)
+                ? L.S($"Oturum {Format.Account(target.Name, "ında")} ayrıca sürdürülmüş. O kopyanın üzerine yazılmadı.", $"This session went on separately in {target.Name}. That copy wasn't overwritten.")
+                : L.S("Dosyası yazılamadı. Diskte boş yer olduğundan emin ol, sonra yeniden dene.", "Its file couldn't be written. Make sure the disk has room, then try again.");
         if (!existed) created.Add(handoff.DestinationFile);
         if (!existed && Directory.Exists(handoff.DestinationFolder)) created.Add(handoff.DestinationFolder);
 
@@ -89,7 +93,8 @@ sealed partial class AppController
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
-        Moves.Add(new SessionMove(Guid.NewGuid().ToString(), DateTimeOffset.Now, row.Profile.Id, target.Id, row.Session.ProjectFolderName, row.Title, addedToCodeTab, created));
+        // Nothing new, nothing to undo.
+        if (created.Count > 0) Moves.Add(new SessionMove(Guid.NewGuid().ToString(), DateTimeOffset.Now, row.Profile.Id, target.Id, row.Session.ProjectFolderName, row.Title, addedToCodeTab, created));
         try { Json.WriteAtomic(DataFile("session-moves.json"), Moves); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         ForgetSessions();
         if (continueInTerminal) OpenClaudeCode(target, row.ProjectPath, SessionHandoff.ResumeArguments(row.Session.Id), allowStandIn: false);

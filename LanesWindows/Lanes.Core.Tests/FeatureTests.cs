@@ -54,8 +54,23 @@ public class LinkTests
         rules.Rules.Add(new LinkRule { Name = "Slack", SourceApps = ["Slack.exe"], TargetProfileId = client.Id });
         Assert.Same(client, rules.Decide(LinkKind.Code, "slack.EXE", DateTime.Now, null, lib).Profile);
         Assert.Same(work, rules.Decide(LinkKind.Code, "chrome.exe", DateTime.Now, null, lib).Profile);
+        Assert.Equal("Slack", rules.Decide(LinkKind.Code, "slack.exe", DateTime.Now, null, lib).Reason.RuleName);
+        Assert.Equal("SLACK", rules.Decide(LinkKind.Code, "slack.exe", DateTime.Now, null, lib, rule => rule.Name.ToUpperInvariant()).Reason.RuleName);
         client.IsArchived = true;
         Assert.Same(work, rules.Decide(LinkKind.Code, "slack.exe", DateTime.Now, null, lib).Profile);
+    }
+
+    [Fact]
+    public void OldLinksLeaveTheFileWhenItIsRead()
+    {
+        var file = Path.Combine(Directory.CreateTempSubdirectory().FullName, "link-log.json");
+        var now = DateTimeOffset.Now;
+        var log = new LinkLog { Entries = { new LinkLogEntry("new", "Code", now.AddDays(-1), ""), new LinkLogEntry("old", "Code", now.AddDays(-31), "") } };
+        log.Save(file);
+        Assert.Equal("new", Assert.Single(LinkLog.Load(file, now).Entries).Id);
+        Assert.DoesNotContain("old", File.ReadAllText(file));
+        Assert.False(log.Prune(now.AddDays(-2)));
+        Assert.True(log.Prune(now));
     }
 
     [Fact]
