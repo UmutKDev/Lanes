@@ -75,7 +75,7 @@ abstract class LiveView : ContentControl
     }
 
     /// <summary>The next build shows something else, such as another tab, so it starts at its top.</summary>
-    protected void StartAtTop() => startsAtTop = true;
+    public void StartAtTop() => startsAtTop = true;
 
     /// <summary>Gives a control the keyboard back without scrolling to it: the user may be reading elsewhere by now.</summary>
     protected void InPlace(Action focus)
@@ -139,7 +139,7 @@ abstract class LiveView : ContentControl
 
     /// <summary>
     /// Focuses the control that had the keyboard. It may stand elsewhere now, like a row that moved up.
-    /// When it is gone or switched off, the first one that can be used takes its place.
+    /// When it is gone or switched off, the nearest one that can be used takes its place.
     /// </summary>
     void Focus(Place place)
     {
@@ -152,21 +152,26 @@ abstract class LiveView : ContentControl
         }
         var control = way.Count > place.Path.Count ? way[^1] as Control : null;
         if (control == null || !place.IsAt(control)) control = Find<Control>(this).FirstOrDefault(place.IsAt) ?? control;
-        if (control == null || !CanFocus(control)) control = Enumerable.Reverse(way).SkipLast(1).SelectMany(Find<Control>).FirstOrDefault(c => c is not TextBoxBase && c.IsTabStop && CanFocus(c));
-        if (control == null) { FocusFirst(); return; }
+        if (control == null || !CanFocus(control))
+        {
+            // From the smallest part around its place outwards, so that the keyboard stays near.
+            Enumerable.Reverse(way).FirstOrDefault(FocusFirst);
+            return;
+        }
         GiveFocus(control);
-        if (control is TextBox box && place.Cursor is var (start, length)) box.Select(Math.Min(start, box.Text.Length), length);
+        if (control is TextBox box && place.Cursor is var (start, length)) box.Select(start, length);
     }
 
     /// <summary>For a page that comes to the front: it takes the keyboard and stays where it was scrolled to.</summary>
-    public void TakeFocus() => InPlace(FocusFirst);
+    public void TakeFocus() => InPlace(() => FocusFirst(this));
 
     /// <summary>Puts the keyboard on the first control that can be used. Not on a text field, because a view waits with its changes while there is a cursor in it.</summary>
-    public void FocusFirst()
+    bool FocusFirst(DependencyObject part)
     {
-        var first = Find<Control>(this).FirstOrDefault(c => c is not TextBoxBase && c.IsTabStop && CanFocus(c));
+        var first = Find<Control>(part).FirstOrDefault(c => c is not TextBoxBase && c.IsTabStop && CanFocus(c));
         if (first is RadioButton { GroupName: { Length: > 0 } group }) first = Find<RadioButton>(this).FirstOrDefault(r => r.GroupName == group && r.IsChecked == true) ?? first;
         if (first != null) GiveFocus(first);
+        return first != null;
     }
 
     static bool CanFocus(Control control) => control is { Focusable: true, IsEnabled: true, IsVisible: true };

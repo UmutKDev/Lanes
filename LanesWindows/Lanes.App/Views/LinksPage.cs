@@ -28,9 +28,7 @@ sealed class LinksPage(MainWindow window) : Page(window)
 
     public override void ShowPart(string name)
     {
-        if (!Enum.TryParse<Part>(name, ignoreCase: true, out var chosen) || chosen == part) return;
-        part = chosen;
-        StartAtTop();
+        if (Enum.TryParse<Part>(name, ignoreCase: true, out var chosen)) part = chosen;
     }
 
     /// <summary>Builds for the width there is before anything is drawn, so that a narrow window never shows the wide layout.</summary>

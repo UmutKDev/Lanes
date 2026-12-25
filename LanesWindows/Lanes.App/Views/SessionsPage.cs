@@ -48,7 +48,6 @@ sealed class SessionsPage(MainWindow window) : Page(window)
         account = part;
         search = "";
         shown = Step;
-        StartAtTop();
     }
 
     public override bool FocusSearch()

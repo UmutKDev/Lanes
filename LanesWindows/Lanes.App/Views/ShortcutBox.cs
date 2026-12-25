@@ -49,7 +49,7 @@ sealed class ShortcutBox : Button
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         FontWeight = FontWeights.Normal;
         clear = Ui.IconButton("dismiss", L.S("Kısayolu kaldır", "Remove the shortcut"), () => Save(null), 22);
-        clear.IsTabStop = false;
+        clear.Named(L.S($"{name}, kısayolu kaldır", $"{name}, remove the shortcut")).IsTabStop = false;
         var line = new DockPanel();
         line.Children.Add(clear.Docked(Dock.Right));
         line.Children.Add(text);

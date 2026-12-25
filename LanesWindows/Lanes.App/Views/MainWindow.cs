@@ -124,7 +124,11 @@ sealed class MainWindow : Window
             };
             pages[key] = page;
         }
-        if (part.Length > 0) page.ShowPart(part);
+        if (part.Length > 0)
+        {
+            page.ShowPart(part);
+            page.StartAtTop();
+        }
         var isNew = key != PageKey;
         if (isNew) history.Push(PageKey);
         PageKey = key;

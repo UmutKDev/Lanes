@@ -14,9 +14,7 @@ sealed class AccountPage(MainWindow window, string id) : Page(window)
 
     public override void ShowPart(string name)
     {
-        if (!Enum.TryParse<Part>(name, ignoreCase: true, out var chosen) || chosen == part) return;
-        part = chosen;
-        StartAtTop();
+        if (Enum.TryParse<Part>(name, ignoreCase: true, out var chosen)) part = chosen;
     }
 
     void Edit(Action<Profile> change) => Controller.Edit(id, change);
@@ -169,8 +167,8 @@ sealed class AccountPage(MainWindow window, string id) : Page(window)
         UIElement allowed = account.AllowedFolders.Count == 0
             ? Ui.Card(Ui.Text(L.S("Liste boş, bu yüzden Claude Code her klasörde açılabilir.", "The list is empty, so Claude Code may open in any folder."), "Body", "T2", wrap: true))
             : Ui.Rows(account.AllowedFolders.Select(path => Ui.Row(PathTitles(WindowsPath.FileName(path), path, true),
-                Ui.Line(2, Ui.IconButton("folderOpen", L.S("Klasörü göster", "Show the folder"), () => Controller.ShowFolder(path)).Named(L.S($"{WindowsPath.FileName(path)}, klasörü göster", $"{WindowsPath.FileName(path)}, show the folder")),
-                    Ui.IconButton("dismiss", L.S("Listeden çıkar", "Remove from the list"), () => Edit(p => p.AllowedFolders.Remove(path))).Named(L.S($"{WindowsPath.FileName(path)}, listeden çıkar", $"{WindowsPath.FileName(path)}, remove from the list"))).AtEdge(),
+                Ui.Line(2, Ui.IconButton("folderOpen", L.S("Klasörü göster", "Show the folder"), () => Controller.ShowFolder(path)).Named(L.S($"{path}, klasörü göster", $"{path}, show the folder")),
+                    Ui.IconButton("dismiss", L.S("Listeden çıkar", "Remove from the list"), () => Edit(p => p.AllowedFolders.Remove(path))).Named(L.S($"{path}, listeden çıkar", $"{path}, remove from the list"))).AtEdge(),
                 new Glyph("folder", 20, "T2"))));
         return Ui.Stack(24, Ui.Group("Claude Code", code),
             Ui.Group(L.S("İzinli klasörler", "Allowed folders"), allowed, L.S("Claude Code bu hesapla yalnız bu klasörlerde ve alt klasörlerinde açılır.", "With this account Claude Code opens only in these folders and the folders inside them."), add));
