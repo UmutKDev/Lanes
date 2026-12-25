@@ -15,7 +15,7 @@ public struct LinkRules: Codable, Equatable, Sendable {
             switch route {
             case .newChat: self = .newChat
             case .newCodeSession, .continueCodeSession, .codeNeedsInput: self = .code
-            case .resume: self = .resume
+            case .resume, .openPage: self = .resume
             case .cowork: self = .cowork
             case .settings: self = .settings
             }

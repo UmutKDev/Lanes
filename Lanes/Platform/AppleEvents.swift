@@ -39,6 +39,14 @@ enum AppleEvents {
         try await send(eventClass: "GURL", eventID: "GURL", to: pid, directObject: link.url.absoluteString)
     }
 
+    /// Sends a sign-in or OAuth return to the window that started that
+    /// flow, the way macOS would if that window held the `claude://`
+    /// default. Never call it for a window the user picks or a rule names.
+    static func sendReturnLink(_ link: ClaudeLink, toStarter pid: pid_t) async throws {
+        guard link.mustNotForward else { throw Failure.notRoutable }
+        try await send(eventClass: "GURL", eventID: "GURL", to: pid, directObject: link.url.absoluteString)
+    }
+
     enum Permission: Equatable {
         case granted
         case denied

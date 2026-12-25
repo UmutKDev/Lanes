@@ -1055,6 +1055,16 @@
         }
       }
     },
+    "Akışı başlatan %@ hesabına iletildi.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent to %@, the account that started it."
+          }
+        }
+      }
+    },
     "Ana pencere açıkken Dock'ta ve Cmd-Tab'da göster": {
       "localizations": {
         "en": {
@@ -3969,12 +3979,12 @@
         }
       }
     },
-    "Giriş, OAuth ve tanınmayan bağlantılar yönlendirilmez.": {
+    "Giriş ve bağlayıcı dönüşleri, akışı başlatan hesaba gider. Tanınmayan bağlantılar yönlendirilmez.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sign-in, OAuth, and unrecognized links aren't routed."
+            "value": "Sign-in and connector returns go to the account that started them. Unknown links are not routed."
           }
         }
       }
@@ -7463,6 +7473,16 @@
         }
       }
     },
+    "Sohbet ya da proje": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat or project"
+          }
+        }
+      }
+    },
     "Sohbeti sürdür": {
       "localizations": {
         "en": {
@@ -9273,12 +9293,12 @@
         }
       }
     },
-    "Öndeki hesap yoksa bağlantı Claude uygulamasına gider.": {
+    "Öndeki hesap, en son kullandığın Lanes hesabıdır.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "If no account is in front, the link goes to the Claude app."
+            "value": "The front account is the Lanes account you used last."
           }
         }
       }

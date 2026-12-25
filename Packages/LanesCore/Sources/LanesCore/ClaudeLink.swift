@@ -32,6 +32,10 @@ public struct ClaudeLink: Equatable, Sendable {
         case resume(sessionID: String?)
         case cowork(path: String)
         case settings(path: String)
+        /// A chat or project page, `claude://claude.ai/chat/<id>` or
+        /// `claude://claude.ai/project/<id>`. It belongs to one account, so
+        /// it follows the "Sohbeti sürdür" rule.
+        case openPage(path: String)
     }
 
     public init?(url: URL) {
@@ -104,6 +108,10 @@ public struct ClaudeLink: Equatable, Sendable {
             return .routable(.cowork(path: segments.dropFirst().joined(separator: "/")))
         case "settings":
             return .routable(.settings(path: segments.dropFirst().joined(separator: "/")))
+        case "chat", "project":
+            // Only with an id: a bare `chat` is not a page Lanes knows.
+            guard segments.count > 1 else { return .unknown }
+            return .routable(.openPage(path: segments.joined(separator: "/")))
         default:
             return .unknown
         }

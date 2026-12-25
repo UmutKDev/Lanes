@@ -120,6 +120,10 @@ final class AppModel {
     /// When each open account was last in front or opened, for quitting
     /// accounts left unused.
     @ObservationIgnored private var lastActiveAt: [ProfileID: Date] = [:]
+    /// Until then a held-back link waits for Claude, so Lanes leaves the
+    /// `claude://` default with Claude.
+    @ObservationIgnored private var linksHeldBackUntil: Date = .distantPast
+    @ObservationIgnored private var lastLinkReclaim: Date = .distantPast
     @ObservationIgnored private let sampler = ResourceSampler()
     @ObservationIgnored private let activityWatcher = ClaudeCodeActivityWatcher()
     @ObservationIgnored private let accountFrame = AccountFrame()
@@ -243,7 +247,8 @@ final class AppModel {
             self?.refreshInstances()
         }
         monitor.onLaunch = { [weak self] app in
-            self?.redirectStrayClone(app)
+            _ = self?.redirectStrayClone(app)
+            self?.watchLinkDefault(afterLaunchOf: app)
         }
         monitor.start()
         refreshInstances()
@@ -328,6 +333,7 @@ final class AppModel {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 Task { await self.setup.refresh() }
+                Task { await self.reclaimLinksIfLost() }
             }
         }
         Task { await setup.refresh() }
@@ -2607,6 +2613,37 @@ final class AppModel {
         return (try? JSONDecoder().decode(LinkRules.self, from: data)) ?? LinkRules()
     }
 
+    /// Claude makes itself the `claude://` handler every time it starts,
+    /// and a clone shown in the Dock shares Claude's identifier, so opening
+    /// any account hands links straight to the plain Claude app. After such
+    /// a launch Lanes looks twice, once Claude has had time to register.
+    private func watchLinkDefault(afterLaunchOf app: NSRunningApplication) {
+        guard Preferences.linkRoutingEnabled else { return }
+        let isClaudeLike = ClaudeInstallation.isClaude(app.bundleIdentifier)
+            || app.bundleURL.map { paths.isClonePath($0.path) } == true
+        guard isClaudeLike else { return }
+        Task { [weak self] in
+            for delay: UInt64 in [3, 12] {
+                try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
+                await self?.reclaimLinksIfLost()
+            }
+        }
+    }
+
+    /// Takes the `claude://` default back when routing is on and something
+    /// else took it, except while a held-back link waits for Claude. At most
+    /// once a minute, in case macOS asks the user each time.
+    func reclaimLinksIfLost() async {
+        guard Preferences.linkRoutingEnabled,
+              Date() >= linksHeldBackUntil,
+              Date().timeIntervalSince(lastLinkReclaim) >= 60,
+              claude != nil,
+              !LinkHandlerRegistry.lanesIsHandler else { return }
+        lastLinkReclaim = Date()
+        Log.app.info("Link routing: claude:// default was taken, taking it back")
+        await takeLinks()
+    }
+
     func takeLinks() async {
         guard !LinkHandlerRegistry.lanesIsHandler else { return }
         do {
@@ -2635,27 +2672,28 @@ final class AppModel {
         let outcome: String
         switch ClaudeLink.handling(for: url) {
         case .holdBack:
-            // Whatever the routing setting says: the next try of this link,
-            // a sign-in above all, has to reach Claude directly.
-            if claude == nil {
-                outcome = String(localized: "İletilmedi, Claude bulunamadı.")
-                notice = Notice(kind: .warning, message: String(localized: "Bir bağlantı iletilmedi çünkü Claude bulunamadı. Claude'u kurup yeniden dene."))
-            } else if link?.mustNotForward == true {
-                outcome = String(localized: "İletilmedi, varsayılan Claude'a geri verildi.")
-                notice = Notice(kind: .warning, message: String(localized: "Giriş bağlantısı iletilmedi. Bağlantıları artık Claude açacak, girişi yeniden dene."))
-            } else {
-                outcome = String(localized: "İletilmedi, varsayılan Claude'a geri verildi.")
-                notice = Notice(kind: .warning, message: String(localized: "Tanınmayan bir bağlantı iletilmedi. Bağlantıları artık Claude açacak, bağlantıyı yeniden aç."))
-            }
-            Task {
-                await giveLinksBackToClaude()
-                // Routing stays on: after a pause long enough to finish
-                // signing in, Lanes takes the default again.
-                if Preferences.linkRoutingEnabled {
-                    try? await Task.sleep(nanoseconds: 180_000_000_000)
-                    if Preferences.linkRoutingEnabled { await takeLinks() }
+            // A sign-in or connector return goes back to the Lanes account
+            // that started it, when that is clear: the last Claude window
+            // in front, a Lanes account, still running, in front a few
+            // minutes ago. macOS itself would hand it to the plain Claude
+            // app, which never asked for it.
+            if let link, link.mustNotForward, let starter = returnLinkStarter() {
+                let kind = Self.kindName(link)
+                Task {
+                    do {
+                        try await AppleEvents.sendReturnLink(link, toStarter: starter.pid)
+                        _ = await InstanceLauncher.activate(pid: starter.pid)
+                        Log.app.info("Return link sent to the account that started the flow")
+                        logLink(ReceivedLink(kind: kind, receivedAt: Date(), outcome: String(localized: "Akışı başlatan \(starter.profile.name) hesabına iletildi."), target: starter.profile.id, source: source?.name))
+                    } catch {
+                        Log.app.error("Return link failed: \(error.localizedDescription)")
+                        holdBack(link, url: url, source: source)
+                    }
                 }
+                return
             }
+            holdBack(link, url: url, source: source)
+            return
         case .openWithClaude where Preferences.linkRoutingEnabled:
             if let link, case let .routable(route) = link.kind {
                 Task { await deliver(link, route: route, source: source) }
@@ -2674,6 +2712,47 @@ final class AppModel {
         logLink(ReceivedLink(kind: Self.kindName(link), receivedAt: Date(), outcome: outcome, source: source?.name))
     }
 
+    /// Keeps a sign-in, OAuth or unknown link back: Lanes gives the
+    /// default to Claude, so the next try reaches Claude directly.
+    private func holdBack(_ link: ClaudeLink?, url: URL, source: LinkSourceApp?) {
+        let outcome: String
+        // Whatever the routing setting says: the next try of this link,
+        // a sign-in above all, has to reach Claude directly.
+        if claude == nil {
+            outcome = String(localized: "İletilmedi, Claude bulunamadı.")
+            notice = Notice(kind: .warning, message: String(localized: "Bir bağlantı iletilmedi çünkü Claude bulunamadı. Claude'u kurup yeniden dene."))
+        } else if link?.mustNotForward == true {
+            outcome = String(localized: "İletilmedi, varsayılan Claude'a geri verildi.")
+            notice = Notice(kind: .warning, message: String(localized: "Giriş bağlantısı iletilmedi. Bağlantıları artık Claude açacak, girişi yeniden dene."))
+        } else {
+            outcome = String(localized: "İletilmedi, varsayılan Claude'a geri verildi.")
+            notice = Notice(kind: .warning, message: String(localized: "Tanınmayan bir bağlantı iletilmedi. Bağlantıları artık Claude açacak, bağlantıyı yeniden aç."))
+        }
+        linksHeldBackUntil = Date().addingTimeInterval(180)
+        Task {
+            await giveLinksBackToClaude()
+            // Routing stays on: after a pause long enough to finish
+            // signing in, Lanes takes the default again.
+            if Preferences.linkRoutingEnabled {
+                try? await Task.sleep(nanoseconds: 180_000_000_000)
+                if Preferences.linkRoutingEnabled { await takeLinks() }
+            }
+        }
+        logLink(ReceivedLink(kind: Self.kindName(link), receivedAt: Date(), outcome: outcome, source: source?.name))
+    }
+
+    /// The Lanes account a sign-in or OAuth return belongs to: the last
+    /// Claude window in front, when it is a Lanes account that is still
+    /// running and was in front in the last ten minutes. Nil when that is
+    /// the plain Claude app or not clear.
+    private func returnLinkStarter() -> (profile: Profile, pid: pid_t)? {
+        guard let id = lastFrontProfileID,
+              let at = lastActiveAt[id], Date().timeIntervalSince(at) < 600,
+              let profile = library.profile(withID: id), !profile.isDefault,
+              let pid = instance(for: profile)?.pid else { return nil }
+        return (profile, pid)
+    }
+
     /// Sends a routable link to the account the rules pick, opening it first
     /// when it is closed. An account resting after its limit hands the link
     /// to its stand-in.
@@ -2686,7 +2765,7 @@ final class AppModel {
         if let focusTarget {
             decision = (focusTarget, .focus)
         } else {
-            decision = linkRules.decide(route: route, sourceApp: source?.bundleIdentifier, now: Date(), frontmost: lastFrontProfileID, library: library)
+            decision = linkRules.decide(route: route, sourceApp: source?.bundleIdentifier, now: Date(), frontmost: linkFrontAccountID(), library: library)
         }
         var reason = Self.describe(decision.reason, source: source)
         func log(_ outcome: String, target: ProfileID? = nil) {
@@ -2739,6 +2818,26 @@ final class AppModel {
             notice = Notice(kind: .warning, message: String(localized: "Bağlantı \(profile.name) hesabına iletilemedi: \(error.localizedDescription)"))
             log(openWithClaudeInstead(link, missed: profile) ?? String(localized: "İletilemedi: \(error.localizedDescription)"), target: profile.id)
         }
+    }
+
+    /// The account "Öndeki hesap" means for a link: the Lanes account last
+    /// in front, else the Lanes account used most recently. The plain Claude
+    /// app is only chosen when no Lanes account was ever used, or when a
+    /// rule names it: a link must not fall to it just because it was the
+    /// last window touched or Lanes has only just started.
+    func linkFrontAccountID() -> ProfileID? {
+        func isLanesAccount(_ id: ProfileID) -> Bool {
+            guard let profile = library.profile(withID: id) else { return false }
+            return !profile.isDefault && !profile.isArchived
+        }
+        if let id = lastFrontProfileID, isLanesAccount(id) { return id }
+        if let recent = lastUsedAt.filter({ isLanesAccount($0.key) }).max(by: { $0.value < $1.value })?.key {
+            return recent
+        }
+        if let running = instances.compactMap(\.profileID).first(where: isLanesAccount) {
+            return running
+        }
+        return lastFrontProfileID
     }
 
     /// A link the chosen account could not take still opens, in Claude
@@ -2841,6 +2940,7 @@ final class AppModel {
             case .resume: return String(localized: "Sohbeti sürdür")
             case .cowork: return String(localized: "Cowork")
             case .settings: return String(localized: "Ayarlar")
+            case .openPage: return String(localized: "Sohbet ya da proje")
             }
         }
     }
