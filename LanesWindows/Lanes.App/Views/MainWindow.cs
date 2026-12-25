@@ -158,6 +158,8 @@ sealed partial class MainWindow : Window
     {
         BuildNotices();
         list.Children.Clear();
+        (notices.Parent as Panel)?.Children.Remove(notices);
+        (list.Parent as Panel)?.Children.Remove(list);
         var body = new StackPanel();
         body.Children.Add(notices);
         body.Children.Add(list);
