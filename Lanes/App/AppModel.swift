@@ -139,6 +139,9 @@ final class AppModel {
     var doneNoticesWhileTerminalInFront = UserDefaults.standard.bool(forKey: Preferences.Key.doneNoticesWhileTerminalInFront) {
         didSet { UserDefaults.standard.set(doneNoticesWhileTerminalInFront, forKey: Preferences.Key.doneNoticesWhileTerminalInFront) }
     }
+    /// Sessions started outside Lanes notify too: the hook goes into each
+    /// account's own Claude Code settings.json. Off by default.
+    private(set) var doneNoticesInAccountFiles = UserDefaults.standard.bool(forKey: Preferences.Key.doneNoticesInAccountFiles)
     @ObservationIgnored private let displayWatcher = DisplayWatcher()
     /// What the Lanes Focus filter of the active Focus asks for. nil while
     /// no Focus with a Lanes filter is on.
@@ -1930,19 +1933,41 @@ final class AppModel {
         refreshDoneNotices()
     }
 
+    func setDoneNoticesInAccountFiles(_ enabled: Bool) {
+        doneNoticesInAccountFiles = enabled
+        UserDefaults.standard.set(enabled, forKey: Preferences.Key.doneNoticesInAccountFiles)
+        refreshDoneNotices()
+    }
+
     /// Writes or removes Lanes's hook files to match the setting.
     private func refreshDoneNotices() {
+        applyDoneNoticeFiles()
+        CommandLineTool.writeMap(library: library, paths: paths, hookSettings: doneNoticeSettingsFiles())
+    }
+
+    /// Lanes's own hook folder, and the hook in the accounts' own
+    /// settings.json files while that option is on too.
+    private func applyDoneNoticeFiles() {
+        let inAccountFiles = doneNoticesEnabled && doneNoticesInAccountFiles
+        doneNotices.usesAccountFiles = inAccountFiles
         if doneNoticesEnabled {
             doneNotices.install(profiles: library.activeProfiles, kinds: doneNoticeKinds)
         } else {
             doneNotices.uninstall()
         }
-        CommandLineTool.writeMap(library: library, paths: paths, hookSettings: doneNoticeSettingsFiles())
+        if inAccountFiles {
+            // The default account first, so a Claude Code folder it shares
+            // with others is named after it.
+            let profiles = library.activeProfiles.filter(\.isDefault) + library.activeProfiles.filter { !$0.isDefault }
+            doneNotices.installInAccountFiles(profiles.map { (configDirectory: paths.effectiveClaudeCodeConfigDirectory(for: $0), profileID: $0.id) }, kinds: doneNoticeKinds)
+        } else {
+            doneNotices.removeFromAccountFiles()
+        }
     }
 
     /// The settings file per account for the `lanes` tool to pass on.
     private func doneNoticeSettingsFiles() -> [ProfileID: String] {
-        guard doneNoticesEnabled else { return [:] }
+        guard doneNoticesEnabled, !doneNoticesInAccountFiles else { return [:] }
         var files: [ProfileID: String] = [:]
         for profile in library.activeProfiles {
             files[profile.id] = doneNotices.settingsFile(for: profile.id).path
@@ -2559,7 +2584,7 @@ final class AppModel {
             Log.app.info("Saved \(self.library.profiles.count) accounts")
             SpotlightIndex.update(library.activeProfiles)
             publishExtensionAccounts()
-            if doneNoticesEnabled { doneNotices.install(profiles: library.activeProfiles, kinds: doneNoticeKinds) }
+            if doneNoticesEnabled { applyDoneNoticeFiles() }
             CommandLineTool.writeMap(library: library, paths: paths, hookSettings: doneNoticeSettingsFiles())
             if let setAside {
                 notice = Notice(kind: .warning, message: String(localized: "Okunamayan hesap listesi \(setAside.lastPathComponent) adıyla aynı klasörde saklandı."))

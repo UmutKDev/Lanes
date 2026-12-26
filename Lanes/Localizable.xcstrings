@@ -4469,12 +4469,12 @@
         }
       }
     },
-    "Hesabın settings.json dosyası okunmaz. Kanca, Claude Code'un verisini okumadan atar ve bir olay dosyasına yalnız hesabı, olayı, terminal adını ve proje yolunu yazar; Lanes bu dosyayı bildirimi gösterince siler. Özellik kapatılınca klasör silinir.": {
+    "\"Terminalde doğrudan açılanlar da\" kapalıyken hesabın settings.json dosyası okunmaz. Açıkken Lanes bu dosyaya yalnız kendi kancasını ve, dosya bir kanal seçmemişse, Claude Code'un bildirim kanalını ekler; ayar kapanınca ikisini de geri siler. Kanca, Claude Code'un verisini okumadan atar ve bir olay dosyasına yalnız hesabı, olayı, terminal adını ve proje yolunu yazar; Lanes bu dosyayı bildirimi gösterince siler. Özellik kapatılınca klasör silinir.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The account's settings.json file is not read. The hook fires without reading Claude Code's data and writes only the account, event, terminal name and project path to an event file; Lanes deletes that file once it shows the notification. The folder is deleted when the feature is turned off."
+            "value": "While \"Sessions started straight from a terminal too\" is off, an account's settings.json is not read. While it is on, Lanes adds only its own hook and, if the file chose no channel, Claude Code's notification channel; turning it off takes both out again. The hook fires without reading Claude Code's data and writes only the account, event, terminal name and project path to an event file; Lanes deletes that file once it shows the notification. The folder is deleted when the feature is turned off."
           }
         }
       }
@@ -7823,6 +7823,16 @@
         }
       }
     },
+    "Terminalde doğrudan açılanlar da": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sessions started straight from a terminal too"
+          }
+        }
+      }
+    },
     "Terminal öndeyken de bildir": {
       "localizations": {
         "en": {
@@ -8173,12 +8183,12 @@
         }
       }
     },
-    "Yalnız Bitti Haberi açıkken; hesabın settings.json dosyası değişmez.": {
+    "Yalnız Bitti Haberi açıkken. Hesabın settings.json dosyası yalnız \"Terminalde doğrudan açılanlar da\" açıkken değişir.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Only while Done Alerts is on; the account's settings.json is not changed."
+            "value": "Only while Done Alerts is on. An account's settings.json changes only while \"Sessions started straight from a terminal too\" is on."
           }
         }
       }
@@ -8213,12 +8223,12 @@
         }
       }
     },
-    "Yalnız Lanes'in başlattığı oturumlar bildirim gönderir. Bu oturumlarda Claude Code'un \"Betik Düzenleyici\" adıyla gelen kendi bildirimi kapanır, yerine hesabın adını taşıyan Lanes bildirimi gelir. Bu ayarı açmadan önce başlamış oturumları yeniden başlat.": {
+    "Bitti Haberi açıkken Claude Code'un \"Betik Düzenleyici\" adıyla gelen kendi bildirimi kapanır, yerine hesabın adını taşıyan Lanes bildirimi gelir. Varsayılan olarak yalnız Lanes'in başlattığı oturumlar kapsanır. \"Terminalde doğrudan açılanlar da\" Lanes'in kancasını hesapların settings.json dosyasına ekler, kapatınca geri siler. Ayarı değiştirmeden önce başlamış oturumları yeniden başlat.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Only sessions started by Lanes send notifications. In those sessions Claude Code's own notification, which shows up as \"Script Editor\", is turned off and a Lanes notification with the account's name comes instead. Restart sessions that began before you turned this on."
+            "value": "While Done Alerts is on, Claude Code's own notification, which shows up as \"Script Editor\", is turned off and a Lanes notification with the account's name comes instead. By default only sessions started by Lanes are covered. \"Sessions started straight from a terminal too\" adds Lanes's hook to the accounts' settings.json files and takes it out again when turned off. Restart sessions that began before you change this."
           }
         }
       }

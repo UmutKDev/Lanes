@@ -8,7 +8,8 @@ import Foundation
 /// `--settings` to the Claude Code sessions it starts (Terminal buttons,
 /// Shortcuts, the `lanes` tool). Claude Code adds those hooks to the
 /// account's own ones. Turning the feature off deletes Lanes's folder, and
-/// the account's settings were never touched.
+/// the account's settings were never touched. The one exception is an
+/// opt-in for sessions started outside Lanes, see `ClaudeCodeAccountHooks`.
 ///
 /// The hook reads nothing Claude Code sends it: its input is thrown away
 /// unread. It writes one small file with the account ID, the event, the

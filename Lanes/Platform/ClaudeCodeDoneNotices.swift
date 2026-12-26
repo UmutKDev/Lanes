@@ -29,9 +29,14 @@ final class ClaudeCodeDoneNotices {
         folder.appendingPathComponent(ClaudeCodeHooks.settingsFileName(for: id), isDirectory: false)
     }
 
+    /// The hook sits in the accounts' own settings.json files, so Lanes
+    /// passes no `--settings` of its own: the hook would run twice.
+    var usesAccountFiles = false
+
     /// The arguments that add the hooks to a Claude Code Lanes starts, or
     /// none while the feature is off.
     func arguments(for profile: Profile) -> [String] {
+        guard !usesAccountFiles else { return [] }
         let file = settingsFile(for: profile.id)
         guard FileManager.default.fileExists(atPath: file.path) else { return [] }
         return ["--settings", file.path]
@@ -68,6 +73,83 @@ final class ClaudeCodeDoneNotices {
     func uninstall() {
         stopWatching()
         try? FileManager.default.removeItem(at: folder)
+    }
+
+    // MARK: Accounts' own settings files
+
+    /// The settings files Lanes added its hook to, with whether it also set
+    /// the notification channel there. Kept so the hook comes out again
+    /// even from an account deleted since.
+    private static let accountFilesKey = "doneNoticeAccountFiles"
+
+    private var writtenAccountFiles: [String: Bool] {
+        get { (UserDefaults.standard.dictionary(forKey: Self.accountFilesKey) as? [String: Bool]) ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: Self.accountFilesKey) }
+    }
+
+    /// Puts the hook into each account's own Claude Code settings.json, for
+    /// sessions started outside Lanes, and takes it out of files no account
+    /// uses any more. Accounts that share a Claude Code folder get one hook,
+    /// in the name of the first account listed for it.
+    func installInAccountFiles(_ targets: [(configDirectory: URL, profileID: ProfileID)], kinds: Set<ClaudeCodeHooks.Kind>) {
+        var written = writtenAccountFiles
+        var wanted = Set<String>()
+        for target in targets {
+            let file = ClaudeCodeAccountHooks.settingsFile(in: target.configDirectory).resolvingSymlinksInPath()
+            guard !wanted.contains(file.path) else { continue }
+            wanted.insert(file.path)
+            let existing = try? Data(contentsOf: file)
+            guard let added = ClaudeCodeAccountHooks.adding(to: existing, scriptPath: scriptURL.path, profileID: target.profileID, kinds: kinds) else {
+                Log.app.error("An account's Claude Code settings.json is not a JSON object; left alone")
+                continue
+            }
+            do {
+                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try writeKeepingPermissions(added.data, to: file)
+                written[file.path] = (written[file.path] ?? false) || added.setChannel
+            } catch {
+                Log.app.error("Adding the hook to an account's settings.json failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        for path in written.keys where !wanted.contains(path) {
+            if removeFromAccountFile(URL(fileURLWithPath: path), channelSetByLanes: written[path] ?? false) {
+                written[path] = nil
+            }
+        }
+        writtenAccountFiles = written
+    }
+
+    /// Takes the hook out of every account file Lanes added it to.
+    func removeFromAccountFiles() {
+        var written = writtenAccountFiles
+        for (path, setChannel) in written where removeFromAccountFile(URL(fileURLWithPath: path), channelSetByLanes: setChannel) {
+            written[path] = nil
+        }
+        writtenAccountFiles = written
+    }
+
+    /// Whether the file is now free of Lanes's hook.
+    private func removeFromAccountFile(_ file: URL, channelSetByLanes: Bool) -> Bool {
+        guard let existing = try? Data(contentsOf: file) else { return true }
+        guard let cleaned = ClaudeCodeAccountHooks.removing(from: existing, channelSetByLanes: channelSetByLanes) else {
+            return !ClaudeCodeAccountHooks.containsLanesHooks(existing)
+        }
+        do {
+            try writeKeepingPermissions(cleaned, to: file)
+            return true
+        } catch {
+            Log.app.error("Taking the hook out of an account's settings.json failed: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
+    }
+
+    /// An atomic write replaces the file, so its permissions are put back.
+    private func writeKeepingPermissions(_ data: Data, to url: URL) throws {
+        let permissions = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.posixPermissions]
+        try write(data, to: url)
+        if let permissions {
+            try? FileManager.default.setAttributes([.posixPermissions: permissions], ofItemAtPath: url.path)
+        }
     }
 
     private func write(_ data: Data, to url: URL) throws {
