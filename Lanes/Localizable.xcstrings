@@ -6583,16 +6583,6 @@
         }
       }
     },
-    "Ortam değişkenleri okunmadan atılır.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Environment variables are discarded unread."
-          }
-        }
-      }
-    },
     "Ortam değişkenlerinin ve başlıkların değerleri pakete yazılmaz. Sunucu argümanlarındaki anahtarları dışa aktarmadan önce çıkar.": {
       "localizations": {
         "en": {
@@ -10971,6 +10961,126 @@
           "stringUnit": {
             "state": "translated",
             "value": "Which account should open %@?"
+          }
+        }
+      }
+    },
+    "Hesaplar birbirinin klasörünü okumasın": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep accounts out of each other's folders"
+          }
+        }
+      }
+    },
+    "Claude Code hesap ayrımı": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Code account separation"
+          }
+        }
+      }
+    },
+    "Her hesabın Claude Code settings.json dosyasına öteki Lanes hesaplarının klasörleri için okuma ve düzenleme engeli ekler, kapatınca geri siler. Claude Code'un dosya araçlarını durdurur. Onayladığın bir kabuk komutu yine okuyabilir. Kendi Claude Code klasörü olan hesaplar kapsanır.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adds read and edit deny rules for the other Lanes accounts' folders to each account's Claude Code settings.json, and takes them out when turned off. This stops Claude Code's file tools. A shell command you approve can still read them. Covers accounts with their own Claude Code folder."
+          }
+        }
+      }
+    },
+    "Plan kullanımı": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plan usage"
+          }
+        }
+      }
+    },
+    "Claude'un her hesabın klasörüne yazdığı 5 saatlik ve haftalık yüzdeler.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The 5-hour and weekly percentages Claude writes to each account's folder."
+          }
+        }
+      }
+    },
+    "Yalnız Kullanım sayfası açılınca plan-usage-history.json okunur ve hiçbir yere kaydedilmez. Lanes giriş yapmaz, claude.ai'ye ya da Anahtar Zinciri'ne bakmaz.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "plan-usage-history.json is read only while the Usage page is open and isn't saved anywhere. Lanes doesn't sign in or look at claude.ai or the Keychain."
+          }
+        }
+      }
+    },
+    "Hesap açılmadan önce, hesabın claude_desktop_config.json dosyasında tek bir ayar.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One setting in the account's claude_desktop_config.json, before the account opens."
+          }
+        }
+      }
+    },
+    "Lanes yalnız preferences.ccWorktreeReapAfterHours değerini 8760 yapar, dosyanın geri kalanı olduğu gibi kalır. Okunamayan bir dosyaya dokunmaz. Sağlık sayfasından kapatılabilir; kapatmak yazılmış değeri geri almaz.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lanes only sets preferences.ccWorktreeReapAfterHours to 8760; the rest of the file stays as it was. A file it can't read is left alone. You can turn it off on the Health page; turning it off doesn't undo a value already written."
+          }
+        }
+      }
+    },
+    "Hesaplar arası okuma engeli": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cross-account read block"
+          }
+        }
+      }
+    },
+    "Yalnız açıkken. Hesabın Claude Code settings.json dosyasına öteki hesapların klasörleri için engel kuralları.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only while on. Deny rules for the other accounts' folders in the account's Claude Code settings.json."
+          }
+        }
+      }
+    },
+    "Lanes yalnız kendi Read ve Edit kurallarını ekler; dosyanın geri kalanı ve senin kuralların olduğu gibi kalır. Ayar kapanınca kurallarını geri siler.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lanes adds only its own Read and Edit rules; the rest of the file and your own rules stay as they were. It takes its rules out when the setting goes off."
+          }
+        }
+      }
+    },
+    "Ortam değişkenleri okunmadan atılır. Sağlık sayfası, Claude'un kendi çoklu hesap desteğini açıp açmadığını yardımcı süreçlerinin komut satırından okur.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Environment variables are dropped unread. The Health page reads from Claude's helper processes' command lines whether Claude has turned on its own multi-account support."
           }
         }
       }

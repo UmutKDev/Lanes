@@ -130,6 +130,17 @@ struct IntegrationsPage: View {
             }
 
             Section {
+                Toggle("Hesaplar birbirinin klasörünü okumasın", isOn: Binding(
+                    get: { model.readGuardEnabled },
+                    set: { model.setReadGuard(enabled: $0) }
+                ))
+            } header: {
+                Text("Claude Code hesap ayrımı")
+            } footer: {
+                Text("Her hesabın Claude Code settings.json dosyasına öteki Lanes hesaplarının klasörleri için okuma ve düzenleme engeli ekler, kapatınca geri siler. Claude Code'un dosya araçlarını durdurur. Onayladığın bir kabuk komutu yine okuyabilir. Kendi Claude Code klasörü olan hesaplar kapsanır.")
+            }
+
+            Section {
                 Button("Kestirmeler'i Aç") {
                     if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.shortcuts") {
                         NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
