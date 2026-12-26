@@ -37,6 +37,7 @@ enum Preferences {
         static let clipboardGuardEnabled = "clipboardGuardEnabled"
         static let doneNoticeKinds = "doneNoticeKinds"
         static let doneNoticesWhileTerminalInFront = "doneNoticesWhileTerminalInFront"
+        static let doneNoticesInAccountFiles = "doneNoticesInAccountFiles"
         /// On unless turned off: before opening an account, Lanes raises
         /// its Claude worktree cleanup to a year. See `WorktreeReapGuard`.
         static let protectsWorktrees = "protectsWorktrees"

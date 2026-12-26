@@ -42,17 +42,22 @@ final class ClaudeCodeHooksTests: XCTestCase {
         let id = ProfileID(rawValue: "abc-1")
         let both = ClaudeCodeHooks.settings(scriptPath: "/Users/u/Library/Application Support/Lanes/ClaudeCodeHooks/lanes-hook", profileID: id, kinds: [.done, .waiting])
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: both) as? [String: Any])
-        XCTAssertEqual(Array(object.keys), ["hooks"], "nothing but hooks")
+        XCTAssertEqual(Set(object.keys), ["hooks", "preferredNotifChannel"], "hooks and the channel, nothing else")
+        XCTAssertEqual(object["preferredNotifChannel"] as? String, "terminal_bell", "Claude Code's own osascript notice is replaced")
         let hooks = try XCTUnwrap(object["hooks"] as? [String: Any])
         XCTAssertEqual(Set(hooks.keys), ["Stop", "Notification"])
         let stop = try XCTUnwrap((hooks["Stop"] as? [[String: Any]])?.first?["hooks"] as? [[String: Any]])
         XCTAssertEqual(stop.first?["command"] as? String, "/bin/sh '/Users/u/Library/Application Support/Lanes/ClaudeCodeHooks/lanes-hook' abc-1 done")
         let notification = try XCTUnwrap((hooks["Notification"] as? [[String: Any]])?.first)
-        XCTAssertEqual(notification["matcher"] as? String, "permission_prompt")
+        XCTAssertEqual(notification["matcher"] as? String, "permission_prompt|elicitation_dialog")
 
         let doneOnly = ClaudeCodeHooks.settings(scriptPath: "/x/lanes-hook", profileID: id, kinds: [.done])
         let doneHooks = try XCTUnwrap((JSONSerialization.jsonObject(with: doneOnly) as? [String: Any])?["hooks"] as? [String: Any])
         XCTAssertEqual(Array(doneHooks.keys), ["Stop"])
+
+        let waitingOnly = ClaudeCodeHooks.settings(scriptPath: "/x/lanes-hook", profileID: id, kinds: [.waiting])
+        let waitingObject = try XCTUnwrap(JSONSerialization.jsonObject(with: waitingOnly) as? [String: Any])
+        XCTAssertNil(waitingObject["preferredNotifChannel"], "without the done notice Claude Code keeps its own")
     }
 
     func testScriptWritesTheHeaderLanesReads() {

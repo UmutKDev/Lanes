@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lanes promo</title>
+<!--
+  Source of the Lanes promo video, the README hero image and the social preview.
+  Every frame is a pure function of time: render.mjs sets window.LANES_T and
+  takes a screenshot per frame, then ffmpeg joins them. Open this file in a
+  browser to watch it play live (?mode=hero or ?mode=og for the stills).
+-->
+<style>
+  :root {
+    --work: #f08a3c; --work2: #e2662a;
+    --personal: #b05ce6; --personal2: #8f3fd0;
+    --client: #3f7ff0; --client2: #2f62d8;
+    --ink: #16181d; --ink2: #5b6170; --line: rgba(20, 24, 33, .09);
+    --paper: #faf9f6;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: #0d0f14; }
+  body { font-family: Inter, system-ui, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+  .stage { position: absolute; inset: 0; overflow: hidden; }
+  .scene { position: absolute; inset: 0; opacity: 0; }
+  .center { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+
+  /* Backdrops */
+  .bg-light { background: radial-gradient(1200px 700px at 20% 10%, #fde6d2 0%, transparent 60%),
+                           radial-gradient(1000px 700px at 85% 30%, #e9dbfb 0%, transparent 60%),
+                           radial-gradient(1100px 800px at 50% 110%, #d7e5ff 0%, transparent 60%), #f4f4f7; }
+  .wall { background: radial-gradient(1400px 900px at 15% 0%, #ffb27a 0%, transparent 55%),
+                      radial-gradient(1300px 900px at 90% 15%, #c08af0 0%, transparent 55%),
+                      radial-gradient(1500px 1000px at 50% 120%, #5b8ff5 0%, transparent 60%), #2a2f45; }
+
+  /* Type */
+  .kicker { font: 600 26px/1 Inter; letter-spacing: .14em; text-transform: uppercase; color: var(--ink2); }
+  .title { font: 700 150px/1 "Inter Display", Inter; letter-spacing: -.04em; }
+  .tagline { font: 600 64px/1.12 "Inter Display", Inter; letter-spacing: -.025em; }
+  .sub { font: 500 34px/1.35 Inter; color: var(--ink2); }
+  .grad { background: linear-gradient(90deg, var(--work2), var(--personal2) 50%, var(--client2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+  /* Caption bar */
+  .caption { position: absolute; left: 50%; bottom: 145px; transform: translateX(-50%); padding: 22px 34px; border-radius: 22px;
+             background: rgba(255,255,255,.78); backdrop-filter: blur(24px); box-shadow: 0 20px 60px rgba(0,0,0,.18), inset 0 0 0 1px rgba(255,255,255,.6);
+             font: 600 36px/1.25 Inter; letter-spacing: -.01em; white-space: nowrap; color: var(--ink); }
+  .caption small { display: block; font: 500 24px/1.3 Inter; color: var(--ink2); margin-top: 6px; letter-spacing: 0; }
+
+  /* macOS bits */
+  .menubar { position: absolute; top: 0; left: 0; right: 0; height: 38px; display: flex; align-items: center; padding: 0 22px; gap: 26px;
+             background: rgba(255,255,255,.32); backdrop-filter: blur(30px); font: 600 17px/1 Inter; color: #111; }
+  .menubar .sp { flex: 1; }
+  .menubar .lanes-item { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 8px; }
+  .menubar .lanes-item.on { background: rgba(255,255,255,.55); }
+  .menubar .dot { width: 12px; height: 12px; border-radius: 50%; }
+  .menubar img { width: 22px; height: 22px; }
+
+  .window { position: absolute; border-radius: 22px; background: var(--paper); overflow: hidden;
+            box-shadow: 0 40px 90px rgba(10,12,25,.35), 0 0 0 1px rgba(0,0,0,.08); }
+  .window .bar { height: 50px; display: flex; align-items: center; gap: 10px; padding: 0 18px; position: relative; background: #f1efe9; }
+  .window .bar::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--acc); }
+  .window .bar i { width: 14px; height: 14px; border-radius: 50%; background: #ff5f57; display: block; }
+  .window .bar i:nth-child(2) { background: #febc2e; } .window .bar i:nth-child(3) { background: #28c840; }
+  .window .bar b { margin-left: 14px; font: 600 17px/1 Inter; color: #3a3d45; display: flex; align-items: center; gap: 8px; }
+  .window .bar b em { font-style: normal; font-weight: 600; color: #fff; background: var(--acc); padding: 5px 10px; border-radius: 8px; font-size: 14px; }
+  .window .body { display: flex; height: calc(100% - 50px); }
+  .window .side { width: 24%; background: #f0ede6; padding: 26px 20px; display: flex; flex-direction: column; gap: 14px; }
+  .window .side span { height: 13px; border-radius: 7px; background: #e1ddd3; }
+  .window .main { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; padding: 30px; }
+  .window .hello { font: 400 40px/1 Georgia, "DejaVu Serif", serif; color: #3d3a33; }
+  .window .input { width: 80%; height: 92px; border-radius: 18px; background: #fff; border: 1px solid #e4e0d6; }
+
+  .avatar { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; color: #fff; font: 700 20px/1 Inter;
+            background: linear-gradient(150deg, var(--a1), var(--a2)); box-shadow: 0 4px 12px color-mix(in srgb, var(--a2) 45%, transparent); }
+
+  /* Lanes menu bar panel */
+  .panel { position: absolute; top: 50px; right: 120px; width: 470px; border-radius: 26px; padding: 18px; transform-origin: top right;
+           background: rgba(250,250,252,.82); backdrop-filter: blur(40px) saturate(1.4);
+           box-shadow: 0 30px 80px rgba(10,12,25,.35), inset 0 0 0 1px rgba(255,255,255,.7); }
+  .panel h4 { display: flex; align-items: center; gap: 10px; font: 700 19px/1 Inter; padding: 4px 6px 14px; }
+  .panel h4 img { width: 26px; height: 26px; }
+  .panel h4 .sp { flex: 1; }
+  .panel h4 .pill { font: 600 13px/1 Inter; color: var(--ink2); background: rgba(0,0,0,.06); padding: 6px 10px; border-radius: 99px; }
+  .row { display: flex; align-items: center; gap: 14px; padding: 12px; border-radius: 16px; }
+  .row.hl { background: rgba(255,255,255,.9); box-shadow: 0 1px 0 rgba(0,0,0,.04), inset 0 0 0 1px rgba(0,0,0,.04); }
+  .row .meta { flex: 1; }
+  .row .name { font: 600 20px/1.2 Inter; display: flex; align-items: center; gap: 8px; }
+  .row .name .plan { font: 600 12px/1 Inter; color: var(--ink2); background: rgba(0,0,0,.06); padding: 4px 7px; border-radius: 6px; }
+  .row .mail { font: 500 15px/1.3 Inter; color: var(--ink2); }
+  .row .state { font: 600 13px/1 Inter; color: #1f9d55; display: flex; align-items: center; gap: 6px; }
+  .row .state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .row kbd { font: 600 13px/1 Inter; color: var(--ink2); border: 1px solid rgba(0,0,0,.14); border-radius: 6px; padding: 4px 7px; }
+  .panel .foot { display: flex; gap: 10px; padding: 12px 6px 2px; margin-top: 8px; border-top: 1px solid var(--line); }
+  .btn { font: 600 15px/1 Inter; padding: 10px 14px; border-radius: 10px; background: #fff; box-shadow: inset 0 0 0 1px rgba(0,0,0,.1); }
+
+  /* Dock */
+  .dock { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); height: 104px; padding: 12px 16px; display: flex; gap: 14px; align-items: flex-end;
+          border-radius: 30px; background: rgba(255,255,255,.3); backdrop-filter: blur(30px); box-shadow: inset 0 0 0 1px rgba(255,255,255,.45), 0 10px 40px rgba(0,0,0,.15); }
+  .dock .app { width: 80px; height: 80px; border-radius: 20px; position: relative; flex: none; }
+  .dock .app.gen { background: linear-gradient(160deg, #fdfdfd, #d9dce3); }
+  .dock .app.gen2 { background: linear-gradient(160deg, #7fd0ff, #2d7cf6); }
+  .dock .app.gen3 { background: linear-gradient(160deg, #a8f0b0, #2fb456); }
+  .dock .app.claude { background: linear-gradient(160deg, var(--a1), var(--a2)); display: grid; place-items: center; overflow: hidden; }
+  .dock .app.claude::before { content: ""; width: 40px; height: 40px; border-radius: 50%; border: 7px solid rgba(255,255,255,.92); }
+  .dock .app.lanes img { width: 80px; height: 80px; transform: scale(1.22); }
+  .dock .app .run { position: absolute; bottom: -9px; left: 50%; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: rgba(20,20,30,.7); }
+  .dock .sep { width: 1px; height: 70px; background: rgba(0,0,0,.18); align-self: center; }
+
+  /* Terminal */
+  .term { position: absolute; border-radius: 18px; overflow: hidden; background: #15171d; color: #e6e8ee;
+          box-shadow: 0 40px 90px rgba(10,12,25,.4), 0 0 0 1px rgba(255,255,255,.08); font: 500 23px/1.55 "JetBrains Mono", monospace; }
+  .term .bar { height: 46px; background: #23262e; display: flex; align-items: center; gap: 9px; padding: 0 16px; position: relative; }
+  .term .bar::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--acc); }
+  .term .bar i { width: 13px; height: 13px; border-radius: 50%; background: #ff5f57; display: block; }
+  .term .bar i:nth-child(2) { background: #febc2e; } .term .bar i:nth-child(3) { background: #28c840; }
+  .term .bar b { margin-left: 12px; font: 600 16px/1 Inter; color: #c9ccd6; display: flex; gap: 8px; align-items: center; }
+  .term .bar b em { font-style: normal; color: #fff; background: var(--acc); padding: 4px 9px; border-radius: 7px; font-size: 13px; }
+  .term pre { padding: 24px 28px; font: inherit; white-space: pre; }
+  .term .box { color: var(--acc); font-weight: 700; }
+  .term .dim { color: #8a90a0; }
+  .term .ok { color: #57d38c; }
+
+  /* Feature cards */
+  .cards { position: absolute; left: 160px; right: 160px; top: 330px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px; }
+  .card { border-radius: 30px; padding: 44px 40px; background: rgba(255,255,255,.82); backdrop-filter: blur(20px);
+          box-shadow: 0 30px 70px rgba(30,30,60,.14), inset 0 0 0 1px rgba(255,255,255,.8); min-height: 400px; }
+  .card .ic { width: 78px; height: 78px; border-radius: 22px; display: grid; place-items: center; margin-bottom: 34px;
+              background: linear-gradient(150deg, var(--a1), var(--a2)); color: #fff; font: 700 38px/1 Inter; }
+  .card .ic svg { width: 42px; height: 42px; }
+  .card h3 { font: 700 40px/1.12 "Inter Display", Inter; letter-spacing: -.02em; margin-bottom: 16px; }
+  .card p { font: 500 25px/1.42 Inter; color: var(--ink2); }
+
+  .codepill { font: 500 30px/1 "JetBrains Mono", monospace; padding: 22px 30px; border-radius: 18px; background: #15171d; color: #e6e8ee;
+              box-shadow: 0 20px 50px rgba(0,0,0,.18); }
+  .codepill span { color: #8a90a0; }
+  .badges { display: flex; gap: 16px; }
+  .badge { font: 600 24px/1 Inter; padding: 14px 22px; border-radius: 99px; background: rgba(255,255,255,.8); box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
+
+  /* OG still */
+  .og { position: absolute; inset: 0; width: 1280px; height: 640px; }
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+
+  <!-- S1 Intro -->
+  <section class="scene bg-light center" id="s1">
+    <img id="s1icon" src="../../scripts/AppIcon-1024.png" style="width:300px;height:300px;margin-bottom:10px">
+    <div class="title" id="s1title">Lanes</div>
+    <div class="tagline" id="s1tag" style="margin-top:34px">Every Claude account. <span class="grad">Side by side.</span></div>
+  </section>
+
+  <!-- S2 Problem -->
+  <section class="scene bg-light" id="s2">
+    <div class="window" id="s2win" style="--acc:#c9c3b6;left:460px;top:170px;width:1000px;height:640px">
+      <div class="bar"><i></i><i></i><i></i><b>Claude</b></div>
+      <div class="body">
+        <div class="side"><span style="width:80%"></span><span style="width:60%"></span><span style="width:70%"></span><span style="width:50%"></span></div>
+        <div class="main" id="s2main">
+          <div class="hello" id="s2hello">Hello, Work</div>
+          <div class="input"></div>
+        </div>
+      </div>
+      <div id="s2overlay" style="position:absolute;inset:50px 0 0 0;background:rgba(250,249,246,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;opacity:0">
+        <div style="width:54px;height:54px;border-radius:50%;border:6px solid #e3ded3;border-top-color:#8b857a" id="s2spin"></div>
+        <div style="font:600 30px/1 Inter;color:#3d3a33" id="s2msg">Signing out…</div>
+      </div>
+    </div>
+    <div class="caption" id="s2cap" style="bottom:120px">One Claude app. One account at a time.<small>Switching means signing out and back in. Again and again.</small></div>
+  </section>
+
+  <!-- S3 Desktop -->
+  <section class="scene wall" id="s3">
+    <div class="menubar">
+      <b>Claude</b><span style="font-weight:500">File</span><span style="font-weight:500">Edit</span><span style="font-weight:500">View</span><span style="font-weight:500">Window</span>
+      <span class="sp"></span>
+      <span class="lanes-item" id="mbItem"><img src="../../scripts/AppIcon-1024.png"><span class="dot" id="mbDot" style="background:var(--work)"></span><span id="mbName">Work</span></span>
+      <span style="font-weight:500">Sat 26 Dec</span><span>9:41</span>
+    </div>
+
+    <div class="window" id="w1" style="--acc:var(--work);left:90px;top:130px;width:560px;height:640px">
+      <div class="bar"><i></i><i></i><i></i><b>Claude <em>Work</em></b></div>
+      <div class="body"><div class="side"><span style="width:80%"></span><span style="width:60%"></span><span style="width:72%"></span><span style="width:46%"></span></div>
+        <div class="main"><div class="hello">Hello, Work</div><div class="input"></div></div></div>
+    </div>
+    <div class="window" id="w2" style="--acc:var(--personal);left:680px;top:130px;width:560px;height:640px">
+      <div class="bar"><i></i><i></i><i></i><b>Claude <em>Personal</em></b></div>
+      <div class="body"><div class="side"><span style="width:70%"></span><span style="width:84%"></span><span style="width:52%"></span><span style="width:64%"></span></div>
+        <div class="main"><div class="hello">Hello, Personal</div><div class="input"></div></div></div>
+    </div>
+    <div class="window" id="w3" style="--acc:var(--client);left:1270px;top:130px;width:560px;height:640px">
+      <div class="bar"><i></i><i></i><i></i><b>Claude <em>Client</em></b></div>
+      <div class="body"><div class="side"><span style="width:66%"></span><span style="width:78%"></span><span style="width:58%"></span><span style="width:40%"></span></div>
+        <div class="main"><div class="hello">Hello, Client</div><div class="input"></div></div></div>
+    </div>
+
+    <div class="panel" id="panel">
+      <h4><img src="../../scripts/AppIcon-1024.png">Lanes<span class="sp"></span><span class="pill">3 accounts</span></h4>
+      <div class="row hl" id="r1"><div class="avatar" style="--a1:#ffab6b;--a2:var(--work2)">W</div>
+        <div class="meta"><div class="name">Work <span class="plan">Max</span></div><div class="mail">work@example.com</div></div><span class="state" id="st1">Open</span><kbd>⌃⌥1</kbd></div>
+      <div class="row" id="r2"><div class="avatar" style="--a1:#d48cf5;--a2:var(--personal2)">P</div>
+        <div class="meta"><div class="name">Personal <span class="plan">Pro</span></div><div class="mail">me@example.com</div></div><span class="state" id="st2">Open</span><kbd id="k2">⌃⌥2</kbd></div>
+      <div class="row" id="r3"><div class="avatar" style="--a1:#78a8ff;--a2:var(--client2)">C</div>
+        <div class="meta"><div class="name">Client <span class="plan">Team</span></div><div class="mail">client@example.com</div></div><span class="state" id="st3">Open</span><kbd id="k3">⌃⌥3</kbd></div>
+      <div class="foot"><span class="btn">＋ Add Account</span><span class="btn">Open All</span></div>
+    </div>
+
+    <div class="dock" id="dock">
+      <div class="app gen"></div><div class="app gen2"></div><div class="app gen3"></div>
+      <div class="sep"></div>
+      <div class="app lanes"><img src="../../scripts/AppIcon-1024.png"><span class="run"></span></div>
+      <div class="app claude" id="d1" style="--a1:#ffab6b;--a2:var(--work2)"><span class="run"></span></div>
+      <div class="app claude" id="d2" style="--a1:#d48cf5;--a2:var(--personal2)"><span class="run"></span></div>
+      <div class="app claude" id="d3" style="--a1:#78a8ff;--a2:var(--client2)"><span class="run"></span></div>
+    </div>
+
+    <div class="caption" id="s3cap">Each account gets its own Claude window.<small>Its own folder, its own sign-in, its own colored Dock icon.</small></div>
+  </section>
+
+  <!-- S4 Claude Code -->
+  <section class="scene bg-light" id="s4">
+    <div class="kicker" id="s4k" style="position:absolute;top:110px;width:100%;text-align:center">Claude Code</div>
+    <div class="tagline" id="s4t" style="position:absolute;top:160px;width:100%;text-align:center">Separate per account, too.</div>
+    <div class="term" id="t1" style="--acc:var(--work);left:170px;top:330px;width:780px;height:460px">
+      <div class="bar"><i></i><i></i><i></i><b>~/projects/api <em>Work</em></b></div>
+      <pre id="t1p"></pre>
+    </div>
+    <div class="term" id="t2" style="--acc:var(--client);left:970px;top:390px;width:780px;height:460px">
+      <div class="bar"><i></i><i></i><i></i><b>~/clients/acme <em>Client</em></b></div>
+      <pre id="t2p"></pre>
+    </div>
+    <div class="caption" id="s4cap" style="bottom:90px">Sessions, projects and settings stay with their account.<small>Get notified when Claude Code finishes or needs your OK.</small></div>
+  </section>
+
+  <!-- S5 Features -->
+  <section class="scene bg-light" id="s5">
+    <div class="tagline" id="s5t" style="position:absolute;top:150px;width:100%;text-align:center">And the little things that add up.</div>
+    <div class="cards">
+      <div class="card" id="c1"><div class="ic" style="--a1:#ffab6b;--a2:var(--work2)"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 15l6-6"/><path d="M11 6l1.5-1.5a4.2 4.2 0 016 6L17 12"/><path d="M13 18l-1.5 1.5a4.2 4.2 0 01-6-6L7 12"/></svg></div>
+        <h3>Smart link routing</h3><p>claude:// links open in the right account, by time, day or the app that sent them.</p></div>
+      <div class="card" id="c2"><div class="ic" style="--a1:#d48cf5;--a2:var(--personal2)"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 010 18"/><path d="M12 3a14 14 0 000 18"/></svg></div>
+        <h3>Browser switcher</h3><p>Swap claude.ai accounts in one click in Safari, Chrome and Edge. Your draft comes along.</p></div>
+      <div class="card" id="c3"><div class="ic" style="--a1:#78a8ff;--a2:var(--client2)"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/></svg></div>
+        <h3>Shortcuts &amp; scenes</h3><p>Global hotkeys, a Command Palette, and scenes that open several accounts at once.</p></div>
+    </div>
+  </section>
+
+  <!-- S6 Outro -->
+  <section class="scene bg-light center" id="s6">
+    <img src="../../scripts/AppIcon-1024.png" id="s6icon" style="width:220px;height:220px">
+    <div class="title" id="s6title" style="font-size:120px;margin-top:6px">Lanes</div>
+    <div class="sub" id="s6sub" style="margin-top:22px">Free and open source. For macOS and Windows.</div>
+    <div class="codepill" id="s6code" style="margin-top:48px"><span>$</span> brew install --cask umutkdev/lanes/lanes</div>
+    <div class="badges" id="s6url" style="margin-top:40px"><span class="badge">github.com/UmutKDev/Lanes</span></div>
+    <div style="position:absolute;bottom:40px;font:500 20px/1 Inter;color:#8a8f9c" id="s6fine">Lanes is an independent project, not affiliated with Anthropic. Claude is a trademark of Anthropic.</div>
+  </section>
+</div>
+
+<script>
+const params = new URLSearchParams(location.search);
+const MODE = params.get('mode') || 'video';
+const DURATION = 32;
+
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const easeOut = x => 1 - Math.pow(1 - clamp(x), 3);
+const easeInOut = x => { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const spring = x => { x = clamp(x); return 1 - Math.cos(x * Math.PI * 2.2) * Math.exp(-5.5 * x); };
+const p = (t, a, d) => clamp((t - a) / d);
+const $ = id => document.getElementById(id);
+
+function set(el, { o, x = 0, y = 0, s = 1, r = 0 } = {}) {
+  if (typeof el === 'string') el = $(el);
+  if (o !== undefined) el.style.opacity = o;
+  el.style.transform = `translate(${x}px, ${y}px) scale(${s}) rotate(${r}deg)`;
+}
+function setCaption(id, k) { const el = $(id); el.style.opacity = k; el.style.transform = `translate(-50%, ${(1 - k) * 24}px)`; }
+function scene(id, t, a, b, fade = .45) {
+  const k = Math.min(easeOut(p(t, a, fade)), 1 - easeInOut(p(t, b - fade, fade)));
+  $(id).style.opacity = (t < a || t > b) ? 0 : k;
+  return t >= a && t <= b;
+}
+function typed(text, k) { return text.slice(0, Math.round(text.length * clamp(k))); }
+
+const T1 = [
+  ['box', '✻ Claude Code'],
+  ['dim', '  work@example.com · Max'],
+  ['dim', '  ~/projects/api'],
+  ['', ''],
+  ['', '> add rate limiting to the /login route'],
+  ['', ''],
+  ['ok', '● Updated src/routes/login.ts'],
+  ['dim', '  3 files changed, tests passing'],
+];
+const T2 = [
+  ['box', '✻ Claude Code'],
+  ['dim', '  client@example.com · Team'],
+  ['dim', '  ~/clients/acme'],
+  ['', ''],
+  ['', '> write the release notes for v2.4'],
+  ['', ''],
+  ['ok', '● Wrote CHANGELOG.md'],
+  ['dim', '  resumed from yesterday\'s session'],
+];
+function renderTerm(id, lines, k) {
+  const total = lines.reduce((n, [, s]) => n + s.length + 1, 0);
+  let budget = Math.round(total * clamp(k)), html = '';
+  for (const [cls, s] of lines) {
+    if (budget <= 0) break;
+    const part = s.slice(0, budget); budget -= s.length + 1;
+    const esc = part.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    html += (cls ? `<span class="${cls}">${esc}</span>` : esc) + '\n';
+  }
+  $(id).innerHTML = html;
+}
+
+function render(t) {
+  // S1 intro 0 - 3.6
+  if (scene('s1', t, 0, 3.6, .35)) {
+    set('s1icon', { o: easeOut(p(t, .1, .6)), s: .7 + .3 * spring(p(t, .1, 1.1)) });
+    set('s1title', { o: easeOut(p(t, .6, .6)), y: 30 * (1 - easeOut(p(t, .6, .7))) });
+    set('s1tag', { o: easeOut(p(t, 1.2, .6)), y: 30 * (1 - easeOut(p(t, 1.2, .7))) });
+  }
+
+  // S2 problem 3.6 - 8.6
+  if (scene('s2', t, 3.6, 8.6)) {
+    set('s2win', { o: easeOut(p(t, 3.7, .5)), y: 40 * (1 - easeOut(p(t, 3.7, .6))) });
+    // sign-out / sign-in loop: 4.6-5.8 and 6.4-7.6
+    const loop = (a) => p(t, a, 1.2);
+    const l1 = loop(4.6), l2 = loop(6.5);
+    const active = (l1 > 0 && l1 < 1) ? l1 : (l2 > 0 && l2 < 1) ? l2 : 0;
+    $('s2overlay').style.opacity = active ? Math.min(1, active * 6, (1 - active) * 6) : 0;
+    $('s2spin').style.transform = `rotate(${t * 540}deg)`;
+    $('s2msg').textContent = active < .5 ? 'Signing out…' : 'Signing in…';
+    $('s2hello').textContent = (t > 5.2 && t < 7.1) ? 'Hello, Personal' : 'Hello, Work';
+    setCaption('s2cap', easeOut(p(t, 4.2, .5)));
+  }
+
+  // S3 desktop 8.6 - 17.6
+  if (scene('s3', t, 8.6, 17.6)) {
+    const panelIn = spring(p(t, 9.0, .8)), panelOut = easeInOut(p(t, 13.6, .5));
+    const pk = clamp(panelIn) * (1 - panelOut);
+    set('panel', { o: Math.min(1, p(t, 9.0, .25)) * (1 - panelOut), s: .85 + .15 * panelIn, y: -10 * (1 - pk) });
+    $('mbItem').classList.toggle('on', t > 9.0 && t < 14.0);
+    const opens = [10.0, 10.9, 11.8];
+    ['w1', 'w2', 'w3'].forEach((w, i) => {
+      const k = p(t, opens[i], .7);
+      set(w, { o: easeOut(k), s: .9 + .1 * spring(k), y: 40 * (1 - easeOut(k)) });
+      const st = $('st' + (i + 1)); st.style.opacity = t > opens[i] + .2 ? 1 : 0;
+      set('d' + (i + 1), { o: easeOut(p(t, opens[i] + .15, .4)), s: .4 + .6 * spring(p(t, opens[i] + .15, .7)) });
+      $('d' + (i + 1)).style.width = (80 * easeOut(p(t, opens[i] + .05, .35))) + 'px';
+    });
+    $('r2').classList.toggle('hl', t > 10.7 && t < 11.6);
+    $('r3').classList.toggle('hl', t > 11.6);
+    $('r1').classList.toggle('hl', t <= 10.7);
+    // front account follows the last opened window, then the menu bar item flips to it
+    const front = t > 15.6 ? ['Work', 'var(--work)'] : t > 11.9 ? ['Client', 'var(--client)'] : t > 11.0 ? ['Personal', 'var(--personal)'] : ['Work', 'var(--work)'];
+    $('mbName').textContent = front[0]; $('mbDot').style.background = front[1];
+    // bring Work to front near the end
+    $('w1').style.zIndex = t > 15.6 ? 5 : 1;
+    if (t > 15.6) set('w1', { o: 1, s: 1 + .015 * Math.sin(p(t, 15.6, .4) * Math.PI) });
+    setCaption('s3cap', easeOut(p(t, 12.6, .5)) * (1 - easeInOut(p(t, 17.0, .4))));
+  }
+
+  // S4 Claude Code 17.6 - 22.8
+  if (scene('s4', t, 17.6, 22.8)) {
+    set('s4k', { o: easeOut(p(t, 17.8, .4)) });
+    set('s4t', { o: easeOut(p(t, 17.9, .5)), y: 20 * (1 - easeOut(p(t, 17.9, .5))) });
+    set('t1', { o: easeOut(p(t, 18.2, .5)), y: 40 * (1 - easeOut(p(t, 18.2, .6))) });
+    set('t2', { o: easeOut(p(t, 18.6, .5)), y: 40 * (1 - easeOut(p(t, 18.6, .6))) });
+    renderTerm('t1p', T1, p(t, 18.5, 2.4));
+    renderTerm('t2p', T2, p(t, 19.0, 2.4));
+    setCaption('s4cap', easeOut(p(t, 20.2, .5)));
+  }
+
+  // S5 features 22.8 - 27.6
+  if (scene('s5', t, 22.8, 27.6)) {
+    set('s5t', { o: easeOut(p(t, 23.0, .5)), y: 20 * (1 - easeOut(p(t, 23.0, .5))) });
+    ['c1', 'c2', 'c3'].forEach((c, i) => {
+      const k = p(t, 23.5 + i * .35, .7);
+      set(c, { o: easeOut(k), y: 60 * (1 - easeOut(k)) });
+    });
+  }
+
+  // S6 outro 27.6 - 32
+  if (scene('s6', t, 27.6, 32.5)) {
+    set('s6icon', { o: easeOut(p(t, 27.8, .5)), s: .75 + .25 * spring(p(t, 27.8, 1)) });
+    set('s6title', { o: easeOut(p(t, 28.2, .5)) });
+    set('s6sub', { o: easeOut(p(t, 28.6, .5)), y: 16 * (1 - easeOut(p(t, 28.6, .5))) });
+    set('s6code', { o: easeOut(p(t, 29.1, .5)), y: 16 * (1 - easeOut(p(t, 29.1, .5))) });
+    set('s6url', { o: easeOut(p(t, 29.5, .5)) });
+    set('s6fine', { o: easeOut(p(t, 29.9, .5)) });
+  }
+}
+
+function renderHero() {
+  // Final desktop state with the panel open, no caption.
+  render(13.0);
+  ['s1', 's2', 's4', 's5', 's6'].forEach(id => $(id).style.opacity = 0);
+  $('s3').style.opacity = 1;
+  set('panel', { o: 1, s: 1 });
+  $('mbItem').classList.add('on');
+  $('mbName').textContent = 'Client'; $('mbDot').style.background = 'var(--client)';
+  $('s3cap').style.opacity = 0;
+}
+
+window.LANES_DURATION = DURATION;
+window.LANES_RENDER = (t) => { if (MODE === 'hero') renderHero(); else render(t); };
+
+if (MODE === 'hero') renderHero();
+else if (params.has('t')) render(parseFloat(params.get('t')));
+else if (!params.has('manual')) {
+  const start = performance.now();
+  const loop = () => { render(((performance.now() - start) / 1000) % DURATION); requestAnimationFrame(loop); };
+  requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

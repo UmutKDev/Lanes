@@ -347,7 +347,7 @@ struct HealthPage: View {
                 continue
             }
             var summary = await CloneSignatureSummary.check(bundle)
-            summary.signedHere = CloneRecord.read(from: model.paths.cloneRecordFile(for: profile.id))?.hiddenFromDock == true
+            summary.signedHere = CloneRecord.read(from: model.paths.cloneRecordFile(for: profile.id))?.ownBundleID == true
             signatures[profile.id] = summary
         }
     }

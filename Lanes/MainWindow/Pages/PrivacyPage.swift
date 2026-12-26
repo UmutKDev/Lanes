@@ -166,8 +166,8 @@ struct PrivacyPage: View {
                 PrivacyItem(
                     systemImage: "bell.badge",
                     title: "Bitti Haberi kancası",
-                    detail: "Yalnız Bitti Haberi açıkken; hesabın settings.json dosyası değişmez.",
-                    help: "Hesabın settings.json dosyası okunmaz. Kanca, Claude Code'un verisini okumadan atar ve bir olay dosyasına yalnız hesabı, olayı, terminal adını ve proje yolunu yazar; Lanes bu dosyayı bildirimi gösterince siler. Özellik kapatılınca klasör silinir.",
+                    detail: "Yalnız Bitti Haberi açıkken. Hesabın settings.json dosyası yalnız \"Terminalde doğrudan açılanlar da\" açıkken değişir.",
+                    help: "\"Terminalde doğrudan açılanlar da\" kapalıyken hesabın settings.json dosyası okunmaz. Açıkken Lanes bu dosyaya yalnız kendi kancasını ve, dosya bir kanal seçmemişse, Claude Code'un bildirim kanalını ekler; ayar kapanınca ikisini de geri siler. Kanca, Claude Code'un verisini okumadan atar ve bir olay dosyasına yalnız hesabı, olayı, terminal adını ve proje yolunu yazar; Lanes bu dosyayı bildirimi gösterince siler. Özellik kapatılınca klasör silinir.",
                     path: model.paths.root.appendingPathComponent(ClaudeCodeHooks.folderName, isDirectory: true)
                 )
                 PrivacyItem(
