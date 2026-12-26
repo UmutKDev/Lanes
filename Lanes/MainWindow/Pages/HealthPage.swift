@@ -390,7 +390,6 @@ struct HealthPage: View {
         }
     }
 
-    @ViewBuilder
     /// Claude removes Code tab worktrees it thinks are stale after a day,
     /// also ones another account is using (anthropics/claude-code#104732).
     @ViewBuilder
@@ -410,6 +409,7 @@ struct HealthPage: View {
         }
     }
 
+    @ViewBuilder
     private var permissionRow: some View {
         switch permission {
         case nil:
