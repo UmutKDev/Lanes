@@ -71,6 +71,11 @@ extension ProfileMode {
         String(localized: "İlk açılışta anahtarlık parolası sorulur. Hesabın kendi menüleri olmaz; tam ekran bir uygulamadan bu hesabın masaüstüne geçince macOS menü çubuğunu gizleyebilir.")
     }
 
+    /// What "Ayrı bildirimler" does and costs, under the switch.
+    static var ownNotificationsCost: String {
+        String(localized: "Bildirimler bu hesabın adı ve simgesiyle gelir, tıklayınca bu hesap açılır. Kopya bu Mac'te yeniden imzalanır: bu hesapta geçiş anahtarı (passkey) ile giriş çalışmaz, ilk açılışta ve Claude her güncellendiğinde anahtarlık parolası bir kez sorulur, macOS bildirim izni ister.")
+    }
+
     /// The full cost, for the switch's `.help`.
     static var dockHidingDetail: String {
         String(localized: "Claude Dock'ta ve Cmd-Tab'da görünmez, hesaba Lanes'ten geçersin. Kopya bu Mac'te yeniden imzalanır ve Anthropic'in imzası gider: ilk açılışta anahtarlık parolası sorulur, Claude'un menüleri menü çubuğunda görünmez, Cmd-C ve Cmd-V gibi kısayollar çalışmayabilir.")

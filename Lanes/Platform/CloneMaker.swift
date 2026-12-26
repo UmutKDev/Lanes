@@ -77,8 +77,10 @@ enum CloneMaker {
         "keychain-access-groups",
     ]
 
-    /// Keeps a clone out of the Dock and Cmd-Tab. Changing Info.plist breaks
-    /// Anthropic's signature, so the bundle is signed again on this Mac:
+    /// Gives a clone an identity of its own, for "Dock'ta gösterme" (out of
+    /// the Dock and Cmd-Tab) or "Ayrı bildirimler" (its own notifications,
+    /// under the account's name). Changing Info.plist breaks Anthropic's
+    /// signature, so the bundle is signed again on this Mac:
     /// Anthropic's team entitlements go, and library validation is turned
     /// off so Claude's frameworks, still signed by Anthropic, load. The
     /// clone then asks for the keychain password once and shows no menus.
@@ -91,14 +93,23 @@ enum CloneMaker {
     /// The icon goes inside the bundle before signing (`iconData`, an
     /// `.icns`). Setting it afterwards with Finder's custom icon adds files
     /// the signature does not cover, and macOS then distrusts the clone.
-    static func hideFromDock(_ bundle: URL, bundleIdentifier: String, iconData: Data?) throws {
+    ///
+    /// macOS takes notifications only from code whose signing identifier is
+    /// the bundle identifier, which an ad hoc signature of the bundle gives.
+    /// Claude never asks for that permission, so `notificationHelper`, when
+    /// given, is copied in and signed with the same identifier;
+    /// `requestNotificationPermission` runs it. `displayName` is what
+    /// Notification Center and the Dock show; `CFBundleName` stays Claude's,
+    /// which its helper processes need.
+    static func signWithOwnIdentity(_ bundle: URL, bundleIdentifier: String, displayName: String, iconData: Data?, hideFromDock: Bool, notificationHelper: URL?) throws {
         let infoURL = bundle.appendingPathComponent("Contents/Info.plist")
         let infoData = try Data(contentsOf: infoURL)
         guard var info = try PropertyListSerialization.propertyList(from: infoData, format: nil) as? [String: Any] else {
             throw Failure.signingFailed("Info.plist")
         }
-        info["LSUIElement"] = true
+        info["LSUIElement"] = hideFromDock ? true : nil
         info["CFBundleIdentifier"] = bundleIdentifier
+        info["CFBundleDisplayName"] = displayName
         info["CFBundleURLTypes"] = nil
         if let iconData {
             let iconURL = bundle.appendingPathComponent("Contents/Resources/\(lanesIconName).icns")
@@ -124,12 +135,61 @@ enum CloneMaker {
         let entitlementsURL = FileManager.default.temporaryDirectory.appendingPathComponent("lanes-entitlements-\(UUID().uuidString).plist")
         try PropertyListSerialization.data(fromPropertyList: entitlements, format: .xml, options: 0).write(to: entitlementsURL)
         defer { try? FileManager.default.removeItem(at: entitlementsURL) }
+        if let notificationHelper {
+            let destination = notificationHelperURL(in: bundle)
+            try? FileManager.default.removeItem(at: destination)
+            try FileManager.default.copyItem(at: notificationHelper, to: destination)
+            _ = try run("/usr/bin/codesign", ["--force", "--sign", "-", "--identifier", bundleIdentifier, "--options", "runtime", destination.path])
+        }
         // Only the outer bundle is signed again; the frameworks and helpers
         // inside keep Anthropic's signature.
         _ = try run("/usr/bin/codesign", ["--force", "--sign", "-", "--options", "runtime", "--entitlements", entitlementsURL.path, bundle.path])
     }
 
     static let lanesIconName = "LanesProfileIcon"
+
+    static let notificationHelperName = "lanes-notification-permission"
+
+    /// The helper inside Lanes.app, next to Lanes's own binary.
+    static var bundledNotificationHelper: URL? {
+        let url = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/\(notificationHelperName)")
+        return FileManager.default.isExecutableFile(atPath: url.path) ? url : nil
+    }
+
+    static func notificationHelperURL(in bundle: URL) -> URL {
+        bundle.appendingPathComponent("Contents/MacOS/\(notificationHelperName)")
+    }
+
+    enum NotificationPermission: String {
+        case authorized, denied, notDetermined, provisional, error, timeout, unavailable
+    }
+
+    /// Asks macOS whether a clone may show notifications, through the helper
+    /// signed into it. Shows macOS's prompt the first time and waits up to
+    /// two minutes for an answer; afterwards it returns at once. Blocking,
+    /// so it runs off the main thread. `askOnly` false only reads the state.
+    static func requestNotificationPermission(for bundle: URL, askOnly ask: Bool = true) -> NotificationPermission {
+        let helper = notificationHelperURL(in: bundle)
+        guard FileManager.default.isExecutableFile(atPath: helper.path) else { return .unavailable }
+        // macOS looks the clone up in Launch Services before it accepts the
+        // request; a clone that never opened is not listed yet.
+        LSRegisterURL(bundle as CFURL, true)
+        let process = Process()
+        process.executableURL = helper
+        process.arguments = [ask ? "request" : "status"]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+        } catch {
+            return .error
+        }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        let word = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        return NotificationPermission(rawValue: word) ?? .error
+    }
 
     /// An `.icns` of the image, for a clone that is signed again.
     static func icnsData(from image: NSImage) -> Data? {

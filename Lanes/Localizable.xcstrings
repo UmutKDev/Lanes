@@ -10784,6 +10784,56 @@
           }
         }
       }
+    },
+    "Ayrı bildirimler": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Separate notifications"
+          }
+        }
+      }
+    },
+    "Bildirimler bu hesabın adı ve simgesiyle gelir, tıklayınca bu hesap açılır. Kopya bu Mac'te yeniden imzalanır: bu hesapta geçiş anahtarı (passkey) ile giriş çalışmaz, ilk açılışta ve Claude her güncellendiğinde anahtarlık parolası bir kez sorulur, macOS bildirim izni ister.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notifications come with this account's name and icon, and clicking one opens this account. The copy is signed again on this Mac: signing in with a passkey doesn't work in this account, the keychain password is asked once at first launch and after each Claude update, and macOS asks for notification permission."
+          }
+        }
+      }
+    },
+    "bildirim ayarı değişti": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "the notification setting changed"
+          }
+        }
+      }
+    },
+    "%@ için bildirimlere izin verilmedi. Sistem Ayarları > Bildirimler'de %@ adını bulup açabilirsin.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notifications weren't allowed for %1$@. You can turn them on for %2$@ in System Settings > Notifications."
+          }
+        }
+      }
+    },
+    "%@ için bildirim izni istenemedi, bu hesabın bildirimleri görünmeyebilir.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't ask for notification permission for %@; this account's notifications may not show."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
