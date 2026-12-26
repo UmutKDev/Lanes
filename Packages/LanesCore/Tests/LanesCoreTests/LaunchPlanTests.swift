@@ -37,6 +37,16 @@ final class LaunchPlanTests: XCTestCase {
         XCTAssertTrue(fallback.fallsBackToClaude, "a missing clone is reported, not hidden")
     }
 
+    func testCloneNeverUpdatesItself() {
+        let profile = Profile(name: "İş", color: .orange, mode: .signedClone)
+        let clone = LaunchPlanner.plan(for: profile, claudeApp: claudeApp, cloneApp: cloneApp, paths: paths)
+        XCTAssertEqual(clone.environment["DISABLE_UPDATE_CHECK"], "1")
+        let fallback = LaunchPlanner.plan(for: profile, claudeApp: claudeApp, cloneApp: nil, paths: paths)
+        XCTAssertNil(fallback.environment["DISABLE_UPDATE_CHECK"], "Claude.app itself keeps updating")
+        let standard = LaunchPlanner.plan(for: Profile(name: "S", color: .blue), claudeApp: claudeApp, cloneApp: cloneApp, paths: paths)
+        XCTAssertNil(standard.environment["DISABLE_UPDATE_CHECK"])
+    }
+
     func testMainAccountNeverOpensAClone() {
         let profile = Profile(name: "Kişisel", color: .blue, mode: .signedClone, isDefault: true)
         let plan = LaunchPlanner.plan(for: profile, claudeApp: claudeApp, cloneApp: cloneApp, paths: paths)
@@ -106,7 +116,7 @@ final class LaunchPlanTests: XCTestCase {
         let plan = LaunchPlanner.plan(for: profile, claudeApp: claudeApp, cloneApp: cloneApp, paths: paths)
         let data = "/Users/umut/Library/Application Support/Lanes/Profiles/p1/Claude"
         XCTAssertEqual(plan.arguments, ["--user-data-dir=\(data)"])
-        XCTAssertEqual(plan.environment, [:], "no CLAUDE_CONFIG_DIR, so Claude Code uses ~/.claude")
+        XCTAssertNil(plan.environment["CLAUDE_CONFIG_DIR"], "Claude Code uses ~/.claude")
         XCTAssertNil(plan.claudeCodeConfigDirectory)
         XCTAssertEqual(plan.directoriesToCreate.map(\.path), [data], "~/.claude is never created or touched")
         XCTAssertEqual(ClaudeCodeCommand.command(for: profile, paths: paths), "claude")

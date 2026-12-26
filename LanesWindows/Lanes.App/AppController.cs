@@ -456,15 +456,11 @@ sealed partial class AppController
 
     /// <summary>
     /// Opens Claude Code with the account, in a folder it may use, with
-    /// Lanes' hooks. A resting account's stand-in takes over, and Lanes says
-    /// so; a session that lives in this account's folder must stay with it.
+    /// Lanes' hooks.
     /// </summary>
-    public bool OpenClaudeCode(Profile profile, string? folder = null, IReadOnlyList<string>? arguments = null, bool allowStandIn = true)
+    public bool OpenClaudeCode(Profile profile, string? folder = null, IReadOnlyList<string>? arguments = null)
     {
-        var effective = allowStandIn ? LimitWatch.Effective(profile, Library, DateTimeOffset.Now) : profile;
-        if (effective.Id != profile.Id)
-            Notify?.Invoke(L.S($"{profile.Name} dinleniyor", $"{profile.Name} is resting"),
-                L.S($"Claude Code {Format.Account(effective.Name, "ıyla")} açılıyor.", $"Claude Code opens with {effective.Name} instead."), null);
+        var effective = profile;
         folder ??= StartFolder(effective);
         if (folder != null && !effective.AllowsFolder(folder))
         {

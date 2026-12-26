@@ -57,7 +57,7 @@ sealed partial class AppController
         .GroupBy(Paths.ProjectsDirectory, StringComparer.OrdinalIgnoreCase).Select(g => (g.Key, g.OrderByDescending(p => p.IsDefault).ToList())).ToList();
 
     public void ResumeSession(SessionRow row) =>
-        OpenClaudeCode(row.Profile, row.ProjectPath, ["--resume", row.Session.Id], allowStandIn: false);
+        OpenClaudeCode(row.Profile, row.ProjectPath, ["--resume", row.Session.Id]);
 
     /// <summary>
     /// Copies a session to another account: the transcript, and the Code tab
@@ -97,7 +97,7 @@ sealed partial class AppController
         if (created.Count > 0) Moves.Add(new SessionMove(Guid.NewGuid().ToString(), DateTimeOffset.Now, row.Profile.Id, target.Id, row.Session.ProjectFolderName, row.Title, addedToCodeTab, created));
         try { Json.WriteAtomic(DataFile("session-moves.json"), Moves); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         ForgetSessions();
-        if (continueInTerminal) OpenClaudeCode(target, row.ProjectPath, SessionHandoff.ResumeArguments(row.Session.Id), allowStandIn: false);
+        if (continueInTerminal) OpenClaudeCode(target, row.ProjectPath, SessionHandoff.ResumeArguments(row.Session.Id));
         if (addedToCodeTab && IsRunning(target))
             Notify?.Invoke(target.Name, L.S("Oturum Code sekmesine eklendi. Görmek için bu hesabın Claude'unu yeniden başlat.",
                 "The session was added to the Code tab. Restart this account's Claude to see it."), null);

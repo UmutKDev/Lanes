@@ -62,7 +62,7 @@ struct AddProfileSheet: View {
                 // reaches the main Claude, not the new window. Typing the
                 // emailed code works in any window.
                 SignInStep(number: 1, text: "Google ya da Apple yerine e-posta adresinle devam et.")
-                SignInStep(number: 2, text: "E-postadaki bağlantıyı açma: ana Claude penceresinde açılır.")
+                SignInStep(number: 2, text: "E-postadaki bağlantıyı telefonunda aç. Bu Mac'te açarsan ana Claude penceresinde açılır.")
                 SignInStep(number: 3, text: "Doğrulama kodunu yeni pencereye yaz.")
             }
             .help("Giriş Claude'un penceresinde yapılır, Lanes giriş bilgilerini görmez.")

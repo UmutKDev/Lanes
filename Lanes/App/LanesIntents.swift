@@ -165,7 +165,7 @@ struct MarkLimitedIntent: AppIntent {
     static let title: LocalizedStringResource = "Hesabı Dinlenmeye Al"
     /// Answers in the background, so the app in front stays in front.
     static let openAppWhenRun = false
-    static let description = IntentDescription("Hesabı belirtilen saat kadar dinlenmeye alır. Bağlantılar bu sürede aynı türdeki başka bir hesaba gider. 0 saat dinlenmeyi bitirir.")
+    static let description = IntentDescription("Hesabı belirtilen saat kadar dinlenmeye alır ve bitince haber verir. 0 saat dinlenmeyi bitirir.")
 
     @Parameter(title: "Hesap")
     var account: AccountEntity

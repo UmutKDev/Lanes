@@ -177,11 +177,6 @@ sealed partial class AppController
         target ??= Library.DefaultProfile;
         if (target == null) return;
         var why = reason.Describe();
-        if (!link.FinishesAFlow && LimitWatch.StandIn(target, Library, DateTimeOffset.Now) is { } standIn)
-        {
-            why += L.S($". {target.Name} dinleniyor.", $". {target.Name} is resting.");
-            target = standIn;
-        }
         if (!HasClaude(L.S("Bağlantı açılamadı.", "The link wasn't opened.")))
         {
             LogLink(link, null, L.S("Claude bulunamadı.", "Claude wasn't found."), source);

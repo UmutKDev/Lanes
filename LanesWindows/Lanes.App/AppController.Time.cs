@@ -115,7 +115,7 @@ sealed partial class AppController
         }
     }
 
-    /// <summary>The account hit its Claude limit: it rests for a while and its links go to a stand-in.</summary>
+    /// <summary>The account hit its Claude limit: it rests for a while and Lanes reminds the user when it is back.</summary>
     public void Rest(Profile profile, int? hours)
     {
         Edit(profile.Id, p => p.LimitedUntil = hours is { } h ? LimitWatch.Until(h, DateTimeOffset.Now) : null);

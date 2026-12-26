@@ -141,26 +141,6 @@
         }
       }
     },
-    "%@ %@ saatine kadar dinleniyor ama aynı türde dinlenmeyen başka hesap yok, bağlantılar yine bu hesaba gider.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$@ is resting until %2$@, but there's no other non-resting account of the same type, so links still go to this account."
-          }
-        }
-      }
-    },
-    "%@ %@ saatine kadar dinleniyor. Bağlantılar bu sürede %@ hesabına gidecek.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$@ is resting until %2$@. Links will go to %3$@ in the meantime."
-          }
-        }
-      }
-    },
     "%@ (%@) hesabındaki konuşmanın bir kopyası %@ (%@) hesabına geçer. İçinde müşteri ya da işveren bilgisi varsa o hesapta da durur.": {
       "localizations": {
         "en": {
@@ -307,16 +287,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ was frontmost for %2$@ today."
-          }
-        }
-      }
-    },
-    "%@ hesabına iletildi (%@ dinleniyor).": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Forwarded to %1$@ (%2$@ is resting)."
           }
         }
       }
@@ -521,32 +491,12 @@
         }
       }
     },
-    "%@ limit sonrası dinlendiği için yerine %@ seçildi.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%2$@ was chosen because %1$@ is resting after hitting its limit."
-          }
-        }
-      }
-    },
     "%@ saatine kadar dinleniyor.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Resting until %@."
-          }
-        }
-      }
-    },
-    "%@ saatine kadar dinleniyor. Bağlantılar %@ hesabına gidiyor.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Resting until %1$@. Links go to %2$@."
           }
         }
       }
@@ -3527,16 +3477,6 @@
         }
       }
     },
-    "E-postadaki bağlantıyı açma: ana Claude penceresinde açılır.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Opening a link from an email: it opens in the main Claude window."
-          }
-        }
-      }
-    },
     "Ekip Paketi": {
       "localizations": {
         "en": {
@@ -3979,16 +3919,6 @@
         }
       }
     },
-    "Giriş ve bağlayıcı dönüşleri, akışı başlatan hesaba gider. Tanınmayan bağlantılar yönlendirilmez.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sign-in and connector returns go to the account that started them. Unknown links are not routed."
-          }
-        }
-      }
-    },
     "Giriş, ayarlar ve sohbetler kalır.": {
       "localizations": {
         "en": {
@@ -4395,16 +4325,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Remove Account…"
-          }
-        }
-      }
-    },
-    "Hesabı belirtilen saat kadar dinlenmeye alır. Bağlantılar bu sürede aynı türdeki başka bir hesaba gider. 0 saat dinlenmeyi bitirir.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rests the account for the given number of hours. Links go to another account of the same type meanwhile. 0 hours ends the rest."
           }
         }
       }
@@ -5555,16 +5475,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Usage"
-          }
-        }
-      }
-    },
-    "Kullanım sınırları Claude'un ayarlarında görünür.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Usage limits appear in Claude's settings."
           }
         }
       }
@@ -10475,26 +10385,6 @@
         }
       }
     },
-    "Son Oturumu %@ Hesabına Taşı": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Move Last Session to %@"
-          }
-        }
-      }
-    },
-    "En son Claude Code oturumu %@ hesabında kaldığı yerden sürer. Code sekmesinde başladıysa orada açılır. %@ 5 saat dinlenir.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The latest Claude Code session picks up where it left off in %1$@, in the Code tab if it started there. %2$@ rests for 5 hours."
-          }
-        }
-      }
-    },
     "Hangi hesapta sürsün?": {
       "localizations": {
         "en": {
@@ -10831,6 +10721,256 @@
           "stringUnit": {
             "state": "translated",
             "value": "Couldn't ask for notification permission for %@; this account's notifications may not show."
+          }
+        }
+      }
+    },
+    "%@ %@ saatine kadar dinleniyor. Bitince haber veririm.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ is resting until %2$@. I'll let you know when it's over."
+          }
+        }
+      }
+    },
+    "Hesabı belirtilen saat kadar dinlenmeye alır ve bitince haber verir. 0 saat dinlenmeyi bitirir.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rests the account for the given number of hours and lets you know when it's over. 0 hours ends the rest."
+          }
+        }
+      }
+    },
+    "Kullanım sınırları için yukarıdaki Plan limitleri bölümüne bak.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For usage limits, see the Plan limits section above."
+          }
+        }
+      }
+    },
+    "Plan limitleri": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plan limits"
+          }
+        }
+      }
+    },
+    "Claude'un her hesabın klasörüne yazdığı son okuma. Değer, hesap Claude'da açılınca yenilenir. Süresi geçen pencere gösterilmez.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The last reading Claude wrote to each account's folder. It updates when the account is open in Claude. A window that has passed isn't shown."
+          }
+        }
+      }
+    },
+    "5 saat": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "5 hours"
+          }
+        }
+      }
+    },
+    "Haftalık": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weekly"
+          }
+        }
+      }
+    },
+    "Son okuma: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last reading: %@"
+          }
+        }
+      }
+    },
+    "Okuma yok": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No reading"
+          }
+        }
+      }
+    },
+    "Aynı hesap": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Same account"
+          }
+        }
+      }
+    },
+    "%@ aynı Claude hesabında": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ are on the same Claude account"
+          }
+        }
+      }
+    },
+    "Bu hesaplar aynı limitleri kullanıyor. Birinden çıkış yapıp başka bir hesapla giriş yapabilirsin.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These accounts share the same limits. You can sign out of one and sign in with another account."
+          }
+        }
+      }
+    },
+    "Claude birden çok hesabı kendisi açabiliyor": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude can open several accounts itself"
+          }
+        }
+      }
+    },
+    "Claude'un kendi çoklu hesap desteği bu Mac'te açıldı. Lanes'i kullanmaya devam edebilirsin. İstersen Claude'un kendi yolunu da deneyebilirsin.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude's own multi-account support is turned on on this Mac. You can keep using Lanes, or try Claude's own way too."
+          }
+        }
+      }
+    },
+    "Worktree koruması": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktree protection"
+          }
+        }
+      }
+    },
+    "Worktree koruması açık": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktree protection is on"
+          }
+        }
+      }
+    },
+    "Lanes bir hesabı açmadan önce Claude'un worktree temizliğini bir yıla çıkarır. Böylece bir hesap ötekinin worktree'sini silmez.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Before opening an account, Lanes sets Claude's worktree cleanup to a year, so one account doesn't delete another's worktree."
+          }
+        }
+      }
+    },
+    "Worktree koruması kapalı": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktree protection is off"
+          }
+        }
+      }
+    },
+    "İki hesap aynı depoda worktree kullanırsa biri ötekinin bir gün dokunulmamış worktree'sini kaydedilmemiş değişiklikleriyle birlikte silebilir.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If two accounts use worktrees in the same repository, one can delete the other's worktree after a day without changes, unsaved changes included."
+          }
+        }
+      }
+    },
+    "E-postadaki bağlantıyı telefonunda aç. Bu Mac'te açarsan ana Claude penceresinde açılır.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the link in the email on your phone. On this Mac it would open in the main Claude window."
+          }
+        }
+      }
+    },
+    "Birden çok hesap açıksa sor": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask when several accounts are open"
+          }
+        }
+      }
+    },
+    "Giriş ve bağlayıcı dönüşleri, akışı başlatan hesaba gider. Tanınmayan bağlantılar yönlendirilmez. Sorma ayarı, bağlantı öndeki hesaba gidecekken açık hesapları imlecin yanında bir menüde gösterir.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign-in and connector returns go to the account that started them. Unknown links aren't routed. With asking on, a link headed for the front account shows the open accounts in a menu at the pointer."
+          }
+        }
+      }
+    },
+    "Seçim yapılmadı, iletilmedi.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing chosen, not forwarded."
+          }
+        }
+      }
+    },
+    "Açık hesaplar arasından seçildi.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chosen from the open accounts."
+          }
+        }
+      }
+    },
+    "%@ hangi hesapta açılsın?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which account should open %@?"
           }
         }
       }
