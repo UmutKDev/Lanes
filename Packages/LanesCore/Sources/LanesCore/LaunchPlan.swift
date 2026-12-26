@@ -47,6 +47,12 @@ public struct LaunchPlan: Equatable, Sendable {
 public enum LaunchPlanner {
     public static let userDataDirectoryFlag = "--user-data-dir"
     public static let claudeConfigDirectoryVariable = "CLAUDE_CONFIG_DIR"
+    /// Squirrel, Claude's updater, skips its update check when this is set.
+    /// A clone that updated itself would be relaunched by ShipIt without
+    /// `--user-data-dir`, on Claude's own folder and account, and would share
+    /// Claude's update state. Lanes renews a closed clone from the installed
+    /// Claude instead, so only `/Applications/Claude.app` updates itself.
+    public static let disableUpdateCheckVariable = "DISABLE_UPDATE_CHECK"
 
     /// Builds the launch plan for a profile. A profile inside Lanes gets
     /// the same plan as Standart, for when the user opens it in Claude once.
@@ -79,10 +85,14 @@ public enum LaunchPlanner {
         // nil for an account sharing `~/.claude`: no variable, and Lanes
         // never creates or touches that folder.
         let configDirectory = paths.claudeCodeConfigDirectory(for: profile)
+        var environment = configDirectory.map { [claudeConfigDirectoryVariable: $0.path] } ?? [:]
+        if usesClone, cloneApp != nil {
+            environment[disableUpdateCheckVariable] = "1"
+        }
         var plan = LaunchPlan(
             applicationURL: application,
             arguments: ["\(userDataDirectoryFlag)=\(dataDirectory.path)"],
-            environment: configDirectory.map { [claudeConfigDirectoryVariable: $0.path] } ?? [:],
+            environment: environment,
             createsNewInstance: true,
             dataDirectory: dataDirectory,
             claudeCodeConfigDirectory: configDirectory
