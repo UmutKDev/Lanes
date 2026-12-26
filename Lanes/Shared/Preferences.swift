@@ -37,6 +37,7 @@ enum Preferences {
         static let clipboardGuardEnabled = "clipboardGuardEnabled"
         static let doneNoticeKinds = "doneNoticeKinds"
         static let doneNoticesWhileTerminalInFront = "doneNoticesWhileTerminalInFront"
+        static let doneNoticesInAccountFiles = "doneNoticesInAccountFiles"
     }
 
     /// Whether this launch should open the Başlarken tour: a new install

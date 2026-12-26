@@ -8,7 +8,8 @@ import Foundation
 /// `--settings` to the Claude Code sessions it starts (Terminal buttons,
 /// Shortcuts, the `lanes` tool). Claude Code adds those hooks to the
 /// account's own ones. Turning the feature off deletes Lanes's folder, and
-/// the account's settings were never touched.
+/// the account's settings were never touched. The one exception is an
+/// opt-in for sessions started outside Lanes, see `ClaudeCodeAccountHooks`.
 ///
 /// The hook reads nothing Claude Code sends it: its input is thrown away
 /// unread. It writes one small file with the account ID, the event, the
@@ -19,8 +20,8 @@ public enum ClaudeCodeHooks {
     public enum Kind: String, CaseIterable, Sendable {
         /// Claude finished its reply (the `Stop` hook).
         case done
-        /// Claude waits for a permission answer (the `Notification` hook,
-        /// matched on `permission_prompt`).
+        /// Claude waits for the user: a permission answer or a question it
+        /// asks (the `Notification` hook, see `waitingMatcher`).
         case waiting
     }
 
@@ -34,6 +35,18 @@ public enum ClaudeCodeHooks {
     public static let eventHeader = "lanes-event 1"
     /// An event file is a few short lines. Anything bigger is not ours.
     public static let maximumEventSize = 4096
+
+    /// The `Notification` types that mean Claude is waiting for the user.
+    /// `idle_prompt` is left out: it comes a minute after every finished
+    /// reply, which the `done` notice already covers.
+    public static let waitingMatcher = "permission_prompt|elicitation_dialog"
+
+    /// Claude Code's own notification channel while Lanes's "done" notice
+    /// is on. On macOS Claude Code shows its own notice through
+    /// `osascript`, which macOS lists under Script Editor, with no account
+    /// name and a click that goes nowhere useful. Lanes's notice replaces
+    /// it; the terminal bell stays so a session still makes a sound.
+    public static let replacedNotificationChannel = "terminal_bell"
 
     public static func settingsFileName(for id: ProfileID) -> String {
         "settings-\(id.rawValue).json"
@@ -74,9 +87,11 @@ public enum ClaudeCodeHooks {
         """#
     }
 
-    /// The settings Lanes passes with `--settings`: only hooks, for the
-    /// chosen kinds. `scriptPath` is quoted for the shell Claude Code runs
-    /// hook commands with.
+    /// The settings Lanes passes with `--settings`: the hooks for the chosen
+    /// kinds and, with the "done" notice on, Claude Code's own notification
+    /// channel turned to the terminal bell so the same news does not come
+    /// twice. `scriptPath` is quoted for the shell Claude Code runs hook
+    /// commands with.
     public static func settings(scriptPath: String, profileID: ProfileID, kinds: Set<Kind>) -> Data {
         func command(_ kind: Kind) -> [String: Any] {
             [
@@ -90,9 +105,12 @@ public enum ClaudeCodeHooks {
             hooks["Stop"] = [["hooks": [command(.done)]]]
         }
         if kinds.contains(.waiting) {
-            hooks["Notification"] = [["matcher": "permission_prompt", "hooks": [command(.waiting)]]]
+            hooks["Notification"] = [["matcher": waitingMatcher, "hooks": [command(.waiting)]]]
         }
-        let object: [String: Any] = ["hooks": hooks]
+        var object: [String: Any] = ["hooks": hooks]
+        if kinds.contains(.done) {
+            object["preferredNotifChannel"] = replacedNotificationChannel
+        }
         return (try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])) ?? Data("{}".utf8)
     }
 

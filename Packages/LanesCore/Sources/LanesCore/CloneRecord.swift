@@ -16,15 +16,19 @@ public struct CloneRecord: Codable, Equatable, Sendable {
     /// Whether the clone has its own bundle identifier. Only a clone signed
     /// again on this Mac can; older hidden clones lack it.
     public var ownBundleID: Bool?
+    /// Whether the clone was made for "Ayrı bildirimler". Older records
+    /// lack it, which means no.
+    public var ownNotifications: Bool?
 
-    public init(claudeVersion: String?, name: String, color: ProfileColor, monogram: String, madeAt: Date = Date(), hiddenFromDock: Bool = false) {
+    public init(claudeVersion: String?, name: String, color: ProfileColor, monogram: String, madeAt: Date = Date(), hiddenFromDock: Bool = false, ownNotifications: Bool = false) {
         self.claudeVersion = claudeVersion
         self.name = name
         self.color = color
         self.monogram = monogram
         self.madeAt = madeAt
         self.hiddenFromDock = hiddenFromDock ? true : nil
-        self.ownBundleID = hiddenFromDock ? true : nil
+        self.ownNotifications = ownNotifications ? true : nil
+        self.ownBundleID = hiddenFromDock || ownNotifications ? true : nil
     }
 
     /// The bundle identifier a re-signed clone gets. macOS keeps privacy
@@ -37,7 +41,7 @@ public struct CloneRecord: Codable, Equatable, Sendable {
     }
 
     public init(profile: Profile, claudeVersion: String?, madeAt: Date = Date()) {
-        self.init(claudeVersion: claudeVersion, name: profile.name, color: profile.color, monogram: profile.monogram, madeAt: madeAt, hiddenFromDock: profile.hidesFromDock)
+        self.init(claudeVersion: claudeVersion, name: profile.name, color: profile.color, monogram: profile.monogram, madeAt: madeAt, hiddenFromDock: profile.hidesFromDock, ownNotifications: profile.ownNotifications)
     }
 
     public static func read(from url: URL) -> CloneRecord? {
@@ -86,6 +90,8 @@ public enum CloneRenewalReason: Equatable, Sendable {
     case dockSettingChanged
     /// A hidden clone made before clones got their own bundle identifier.
     case sharedBundleID
+    /// "Ayrı bildirimler" was turned on or off.
+    case notificationSettingChanged
     /// The clone has no record, for example one made by an older build.
     case unknownOrigin
 }
@@ -121,6 +127,9 @@ public enum CloneCheck {
             reasons.append(.dockSettingChanged)
         } else if profile.hidesFromDock, record.ownBundleID != true {
             reasons.append(.sharedBundleID)
+        }
+        if (record.ownNotifications ?? false) != profile.ownNotifications {
+            reasons.append(.notificationSettingChanged)
         }
         return reasons.isEmpty ? .ready : .needsRenewal(reasons)
     }

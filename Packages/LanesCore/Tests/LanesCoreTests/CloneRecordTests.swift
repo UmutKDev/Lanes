@@ -57,6 +57,26 @@ final class CloneRecordTests: XCTestCase {
         )
     }
 
+    func testOwnNotificationsGiveTheCloneItsOwnBundleID() throws {
+        var separate = profile
+        separate.ownNotifications = true
+        XCTAssertTrue(separate.needsOwnBundleID)
+        XCTAssertFalse(profile.needsOwnBundleID)
+        let shown = CloneRecord(profile: profile, claudeVersion: "1")
+        XCTAssertNil(shown.ownNotifications)
+        XCTAssertEqual(CloneCheck.status(for: separate, bundleName: "Claude – İş.app", record: shown, claudeVersion: "1"), .needsRenewal([.notificationSettingChanged]))
+        let separateRecord = CloneRecord(profile: separate, claudeVersion: "1")
+        XCTAssertEqual(separateRecord.ownBundleID, true)
+        XCTAssertNil(separateRecord.hiddenFromDock, "it stays in the Dock")
+        XCTAssertEqual(CloneCheck.status(for: separate, bundleName: "Claude – İş.app", record: separateRecord, claudeVersion: "1"), .ready)
+        XCTAssertEqual(CloneCheck.status(for: profile, bundleName: "Claude – İş.app", record: separateRecord, claudeVersion: "1"), .needsRenewal([.notificationSettingChanged]))
+
+        let plain = String(data: try JSONEncoder().encode(profile), encoding: .utf8) ?? ""
+        XCTAssertFalse(plain.contains("ownNotifications"))
+        let decoded = try JSONDecoder().decode(Profile.self, from: try JSONEncoder().encode(separate))
+        XCTAssertTrue(decoded.ownNotifications)
+    }
+
     func testHidesFromDockIsWrittenOnlyWhenSet() throws {
         let plain = String(data: try JSONEncoder().encode(profile), encoding: .utf8) ?? ""
         XCTAssertFalse(plain.contains("hidesFromDock"))

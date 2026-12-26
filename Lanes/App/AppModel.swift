@@ -139,6 +139,9 @@ final class AppModel {
     var doneNoticesWhileTerminalInFront = UserDefaults.standard.bool(forKey: Preferences.Key.doneNoticesWhileTerminalInFront) {
         didSet { UserDefaults.standard.set(doneNoticesWhileTerminalInFront, forKey: Preferences.Key.doneNoticesWhileTerminalInFront) }
     }
+    /// Sessions started outside Lanes notify too: the hook goes into each
+    /// account's own Claude Code settings.json. Off by default.
+    private(set) var doneNoticesInAccountFiles = UserDefaults.standard.bool(forKey: Preferences.Key.doneNoticesInAccountFiles)
     @ObservationIgnored private let displayWatcher = DisplayWatcher()
     /// What the Lanes Focus filter of the active Focus asks for. nil while
     /// no Focus with a Lanes filter is on.
@@ -684,6 +687,7 @@ final class AppModel {
             note: source.note,
             allowedFolders: source.allowedFolders,
             hidesFromDock: source.hidesFromDock,
+            ownNotifications: source.ownNotifications,
             idleQuitMinutes: source.idleQuitMinutes
         )
         if source.isDefault {
@@ -1249,12 +1253,17 @@ final class AppModel {
                 try? FileManager.default.removeItem(at: temporary)
                 return nil
             }
-            if current.hidesFromDock {
+            if current.needsOwnBundleID {
                 // Signing again takes a few seconds, so it runs off the main thread.
                 let bundleIdentifier = CloneRecord.bundleIdentifier(for: current.id)
                 let iconData = CloneMaker.icnsData(from: MonogramIcon.image(for: current, size: 1024))
+                let displayName = current.name
+                let hide = current.hidesFromDock
+                // A clone with its own identifier shows nothing until it has
+                // permission, hidden ones included.
+                let helper = CloneMaker.bundledNotificationHelper
                 try await Task.detached(priority: .userInitiated) {
-                    try CloneMaker.hideFromDock(temporary, bundleIdentifier: bundleIdentifier, iconData: iconData)
+                    try CloneMaker.signWithOwnIdentity(temporary, bundleIdentifier: bundleIdentifier, displayName: displayName, iconData: iconData, hideFromDock: hide, notificationHelper: helper)
                 }.value
                 guard self.profile(withID: profile.id) != nil else {
                     try? FileManager.default.removeItem(at: temporary)
@@ -1263,9 +1272,14 @@ final class AppModel {
             }
             // A signed-again clone carries its icon inside; Finder's custom
             // icon would break its signature.
-            let finderIcon = current.hidesFromDock ? nil : MonogramIcon.image(for: current)
+            let finderIcon = current.needsOwnBundleID ? nil : MonogramIcon.image(for: current)
             try CloneMaker.install(temporary, as: paths.cloneBundle(for: current), icon: finderIcon, paths: paths)
             try CloneRecord(profile: current, claudeVersion: claude.version).write(to: paths.cloneRecordFile(for: profile.id))
+            if current.needsOwnBundleID {
+                // Not awaited: the prompt may wait for the user, the account
+                // opens meanwhile.
+                Task { await askForNotificationPermission(for: current) }
+            }
             Log.app.info("Clone ready in \(Date().timeIntervalSince(start), format: .fixed(precision: 1), privacy: .public) s")
             refreshCloneStatuses()
             Notifier.post(.cloneRenewed, body: String(localized: "\(current.name) klonu hazır."))
@@ -1280,6 +1294,24 @@ final class AppModel {
             Notifier.post(.cloneRenewed, body: String(localized: "\(profile.name) için klon hazırlanamadı."))
             refreshCloneStatuses()
             return existing
+        }
+    }
+
+    /// Runs the clone's permission helper, which shows macOS's prompt under
+    /// the account's name the first time. A refusal is explained once.
+    private func askForNotificationPermission(for profile: Profile) async {
+        guard let bundle = CloneMaker.existingBundle(in: paths.cloneFolder(for: profile.id)) else { return }
+        let result = await Task.detached(priority: .userInitiated) {
+            CloneMaker.requestNotificationPermission(for: bundle)
+        }.value
+        Log.app.info("Clone notification permission: \(result.rawValue, privacy: .public)")
+        switch result {
+        case .authorized, .provisional, .timeout:
+            break
+        case .denied:
+            notice = Notice(kind: .warning, message: String(localized: "\(profile.name) için bildirimlere izin verilmedi. Sistem Ayarları > Bildirimler'de \(profile.name) adını bulup açabilirsin."))
+        case .notDetermined, .error, .unavailable:
+            notice = Notice(kind: .warning, message: String(localized: "\(profile.name) için bildirim izni istenemedi, bu hesabın bildirimleri görünmeyebilir."))
         }
     }
 
@@ -1930,19 +1962,41 @@ final class AppModel {
         refreshDoneNotices()
     }
 
+    func setDoneNoticesInAccountFiles(_ enabled: Bool) {
+        doneNoticesInAccountFiles = enabled
+        UserDefaults.standard.set(enabled, forKey: Preferences.Key.doneNoticesInAccountFiles)
+        refreshDoneNotices()
+    }
+
     /// Writes or removes Lanes's hook files to match the setting.
     private func refreshDoneNotices() {
+        applyDoneNoticeFiles()
+        CommandLineTool.writeMap(library: library, paths: paths, hookSettings: doneNoticeSettingsFiles())
+    }
+
+    /// Lanes's own hook folder, and the hook in the accounts' own
+    /// settings.json files while that option is on too.
+    private func applyDoneNoticeFiles() {
+        let inAccountFiles = doneNoticesEnabled && doneNoticesInAccountFiles
+        doneNotices.usesAccountFiles = inAccountFiles
         if doneNoticesEnabled {
             doneNotices.install(profiles: library.activeProfiles, kinds: doneNoticeKinds)
         } else {
             doneNotices.uninstall()
         }
-        CommandLineTool.writeMap(library: library, paths: paths, hookSettings: doneNoticeSettingsFiles())
+        if inAccountFiles {
+            // The default account first, so a Claude Code folder it shares
+            // with others is named after it.
+            let profiles = library.activeProfiles.filter(\.isDefault) + library.activeProfiles.filter { !$0.isDefault }
+            doneNotices.installInAccountFiles(profiles.map { (configDirectory: paths.effectiveClaudeCodeConfigDirectory(for: $0), profileID: $0.id) }, kinds: doneNoticeKinds)
+        } else {
+            doneNotices.removeFromAccountFiles()
+        }
     }
 
     /// The settings file per account for the `lanes` tool to pass on.
     private func doneNoticeSettingsFiles() -> [ProfileID: String] {
-        guard doneNoticesEnabled else { return [:] }
+        guard doneNoticesEnabled, !doneNoticesInAccountFiles else { return [:] }
         var files: [ProfileID: String] = [:]
         for profile in library.activeProfiles {
             files[profile.id] = doneNotices.settingsFile(for: profile.id).path
@@ -2559,7 +2613,7 @@ final class AppModel {
             Log.app.info("Saved \(self.library.profiles.count) accounts")
             SpotlightIndex.update(library.activeProfiles)
             publishExtensionAccounts()
-            if doneNoticesEnabled { doneNotices.install(profiles: library.activeProfiles, kinds: doneNoticeKinds) }
+            if doneNoticesEnabled { applyDoneNoticeFiles() }
             CommandLineTool.writeMap(library: library, paths: paths, hookSettings: doneNoticeSettingsFiles())
             if let setAside {
                 notice = Notice(kind: .warning, message: String(localized: "Okunamayan hesap listesi \(setAside.lastPathComponent) adıyla aynı klasörde saklandı."))

@@ -116,6 +116,14 @@ targets:
         embed: true
         copy:
           destination: executables
+      # Asks for notification permission on behalf of a clone with
+      # "Ayrı bildirimler" on (Contents/MacOS/lanes-notification-permission).
+      # Lanes copies it into the clone and signs it with the clone's
+      # identifier; Claude never asks for that permission itself.
+      - target: LanesNotificationHelper
+        embed: true
+        copy:
+          destination: executables
     info:
       path: Lanes/Info.plist
       properties:
@@ -305,6 +313,27 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.umutkdev.Lanes.BrowserHost
         GENERATE_INFOPLIST_FILE: YES
         CREATE_INFOPLIST_SECTION_IN_BINARY: YES
+        SWIFT_VERSION: "5.0"
+        SWIFT_STRICT_CONCURRENCY: minimal
+        ENABLE_HARDENED_RUNTIME: YES
+        DEAD_CODE_STRIPPING: YES
+        SKIP_INSTALL: YES
+  # See the Lanes target's dependencies. No Info.plist of its own, embedded
+  # or not: inside a clone the clone's Info.plist must be the one macOS reads.
+  LanesNotificationHelper:
+    type: tool
+    platform: macOS
+    configFiles:
+      Debug: Config/Debug.xcconfig
+      Release: Config/Release.xcconfig
+    sources:
+      - path: LanesNotificationHelper
+    settings:
+      base:
+        PRODUCT_NAME: lanes-notification-permission
+        PRODUCT_BUNDLE_IDENTIFIER: com.umutkdev.Lanes.NotificationPermission
+        GENERATE_INFOPLIST_FILE: NO
+        CREATE_INFOPLIST_SECTION_IN_BINARY: NO
         SWIFT_VERSION: "5.0"
         SWIFT_STRICT_CONCURRENCY: minimal
         ENABLE_HARDENED_RUNTIME: YES

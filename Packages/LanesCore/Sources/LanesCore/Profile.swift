@@ -80,6 +80,11 @@ public struct Profile: Identifiable, Hashable, Codable, Sendable {
     /// clone is then signed again on this Mac, so it loses Anthropic's
     /// signature and Claude's menus. Only clones honour it.
     public var hidesFromDock: Bool { didSet { keptFields[Field.hidesFromDock.rawValue] = nil } }
+    /// "Ayrı bildirimler": the clone gets a bundle identifier of its own,
+    /// so macOS shows its notifications under the account's name and sends
+    /// a click on one to this account. Like `hidesFromDock`, the clone is
+    /// then signed again on this Mac. Only clones honour it.
+    public var ownNotifications: Bool { didSet { keptFields[Field.ownNotifications.rawValue] = nil } }
     /// Minutes the account may sit unused before Lanes quits its Claude to
     /// free memory. nil means never. See IdleQuitPolicy.
     public var idleQuitMinutes: Int? { didSet { keptFields[Field.idleQuitMinutes.rawValue] = nil } }
@@ -127,6 +132,7 @@ public struct Profile: Identifiable, Hashable, Codable, Sendable {
         note: String? = nil,
         allowedFolders: [String] = [],
         hidesFromDock: Bool = false,
+        ownNotifications: Bool = false,
         idleQuitMinutes: Int? = nil,
         dailyLimitMinutes: Int? = nil,
         isArchived: Bool = false,
@@ -148,6 +154,7 @@ public struct Profile: Identifiable, Hashable, Codable, Sendable {
         self.note = note
         self.allowedFolders = allowedFolders
         self.hidesFromDock = hidesFromDock
+        self.ownNotifications = ownNotifications
         self.idleQuitMinutes = idleQuitMinutes
         self.dailyLimitMinutes = dailyLimitMinutes
         self.isArchived = isArchived
@@ -168,6 +175,12 @@ public struct Profile: Identifiable, Hashable, Codable, Sendable {
     /// Renames the profile. A monogram that only followed the old name
     /// follows the new one. A monogram this build could not read still shows
     /// the new name's letter, but saving keeps the stored value.
+    /// Whether the account's clone is signed again on this Mac with a
+    /// bundle identifier of its own (see `CloneRecord.bundleIdentifier`).
+    public var needsOwnBundleID: Bool {
+        hidesFromDock || ownNotifications
+    }
+
     public mutating func rename(to newName: String) {
         let followsName = monogram == Profile.defaultMonogram(for: name)
         let keptMonogram = keptFields[Field.monogram.rawValue]
@@ -181,7 +194,7 @@ public struct Profile: Identifiable, Hashable, Codable, Sendable {
 
 extension Profile {
     enum Field: String, CaseIterable {
-        case id, name, monogram, color, mode, accountClass, isDefault, createdAt, email, note, allowedFolders, hidesFromDock, idleQuitMinutes, dailyLimitMinutes, isArchived, defaultProjectFolder, limitedUntil, linkedFolders, expectedEmailDomains, usesSharedClaudeCode
+        case id, name, monogram, color, mode, accountClass, isDefault, createdAt, email, note, allowedFolders, hidesFromDock, ownNotifications, idleQuitMinutes, dailyLimitMinutes, isArchived, defaultProjectFolder, limitedUntil, linkedFolders, expectedEmailDomains, usesSharedClaudeCode
     }
 
     /// Reads a profile even when fields are missing or hold values this build
@@ -216,6 +229,7 @@ extension Profile {
         note = try read(String.self, .note)
         allowedFolders = try read([String].self, .allowedFolders) ?? []
         hidesFromDock = try read(Bool.self, .hidesFromDock) ?? false
+        ownNotifications = try read(Bool.self, .ownNotifications) ?? false
         idleQuitMinutes = try read(Int.self, .idleQuitMinutes)
         dailyLimitMinutes = try read(Int.self, .dailyLimitMinutes)
         isArchived = try read(Bool.self, .isArchived) ?? false
@@ -249,6 +263,7 @@ extension Profile {
         if let note, !note.isEmpty { try write(note, .note) }
         if !allowedFolders.isEmpty { try write(allowedFolders, .allowedFolders) }
         if hidesFromDock { try write(hidesFromDock, .hidesFromDock) }
+        if ownNotifications { try write(ownNotifications, .ownNotifications) }
         if let idleQuitMinutes, idleQuitMinutes > 0 { try write(idleQuitMinutes, .idleQuitMinutes) }
         if let dailyLimitMinutes, dailyLimitMinutes > 0 { try write(dailyLimitMinutes, .dailyLimitMinutes) }
         if isArchived { try write(isArchived, .isArchived) }

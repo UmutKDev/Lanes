@@ -114,6 +114,10 @@ struct IntegrationsPage: View {
                 if model.doneNoticesEnabled {
                     Toggle("Claude cevabını bitirince", isOn: kindBinding(.done))
                     Toggle("Claude onay isteyince", isOn: kindBinding(.waiting))
+                    Toggle("Terminalde doğrudan açılanlar da", isOn: Binding(
+                        get: { model.doneNoticesInAccountFiles },
+                        set: { model.setDoneNoticesInAccountFiles($0) }
+                    ))
                     Toggle("Terminal öndeyken de bildir", isOn: Binding(
                         get: { model.doneNoticesWhileTerminalInFront },
                         set: { model.doneNoticesWhileTerminalInFront = $0 }
@@ -122,7 +126,7 @@ struct IntegrationsPage: View {
             } header: {
                 Text("Claude Code bildirimleri")
             } footer: {
-                Text("Yalnız Lanes'in başlattığı oturumlar bildirim gönderir. Bu ayarı açmadan önce başlamış oturumları yeniden başlat.")
+                Text("Bitti Haberi açıkken Claude Code'un \"Betik Düzenleyici\" adıyla gelen kendi bildirimi kapanır, yerine hesabın adını taşıyan Lanes bildirimi gelir. Varsayılan olarak yalnız Lanes'in başlattığı oturumlar kapsanır. \"Terminalde doğrudan açılanlar da\" Lanes'in kancasını hesapların settings.json dosyasına ekler, kapatınca geri siler. Ayarı değiştirmeden önce başlamış oturumları yeniden başlat.")
             }
 
             Section {

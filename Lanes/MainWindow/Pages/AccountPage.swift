@@ -301,6 +301,11 @@ private struct AccountGeneralTab: View {
                 } footer: {
                     Text(String(localized: "\(ProfileMode.dockHidingCost) Bir sonraki açılışta uygulanır."))
                 }
+                Section {
+                    Toggle("Ayrı bildirimler", isOn: binding(\.ownNotifications))
+                } footer: {
+                    Text(String(localized: "\(ProfileMode.ownNotificationsCost) Bir sonraki açılışta uygulanır."))
+                }
             }
             memorySections
         }
@@ -937,6 +942,8 @@ extension CloneRenewalReason {
             return String(localized: "Dock ayarı değişti")
         case .sharedBundleID:
             return String(localized: "macOS her geçişte izin soruyordu")
+        case .notificationSettingChanged:
+            return String(localized: "bildirim ayarı değişti")
         case .unknownOrigin:
             return String(localized: "klonun kaydı yok")
         }
