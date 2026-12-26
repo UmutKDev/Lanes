@@ -4,13 +4,15 @@ import LanesCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// How much each account was used with Claude Code lately, counted from
-/// session file dates. Claude's own plan limits are only visible inside
-/// Claude: reading them would mean looking at sign-in data.
+/// How much each account was used lately: the 5-hour and weekly plan
+/// usage Claude itself writes to each account's folder, and Claude Code
+/// sessions counted from session file dates. Nothing here signs in or
+/// reads the keychain.
 struct UsagePage: View {
     @Environment(AppModel.self) private var model
     @State private var activity: [Point] = []
     @State private var totals: [ProfileID: Int] = [:]
+    @State private var planUsage: [ProfileID: PlanUsage] = [:]
     /// False until the first load, so the page shows a placeholder of the
     /// chart's height instead of flashing the "no sessions" line.
     @State private var loaded = false
@@ -29,6 +31,7 @@ struct UsagePage: View {
         let profiles = model.library.profiles
         let front = frontPoints()
         Form {
+            planSection(profiles: profiles)
             sessionsSection(profiles: profiles)
             frontSection(profiles: profiles, front: front)
         }
@@ -77,7 +80,7 @@ struct UsagePage: View {
         } header: {
             Text("Son 14 gün, günlük Claude Code oturumları")
         } footer: {
-            footerText("Kullanım sınırları Claude'un ayarlarında görünür.")
+            footerText("Kullanım sınırları için yukarıdaki Plan limitleri bölümüne bak.")
         }
     }
 
@@ -106,6 +109,55 @@ struct UsagePage: View {
             }
         }
         .frame(height: Self.sessionsChartHeight)
+    }
+
+    // MARK: Plan limits
+
+    private func planSection(profiles: [Profile]) -> some View {
+        Section {
+            ForEach(profiles) { profile in
+                LabeledContent {
+                    planSummary(planUsage[profile.id])
+                } label: {
+                    DSAccountLabel(profile: profile)
+                }
+            }
+        } header: {
+            Text("Plan limitleri")
+        } footer: {
+            footerText("Claude'un her hesabın klasörüne yazdığı son okuma. Değer, hesap Claude'da açılınca yenilenir. Süresi geçen pencere gösterilmez.")
+        }
+    }
+
+    @ViewBuilder
+    private func planSummary(_ usage: PlanUsage?) -> some View {
+        if let usage {
+            HStack(spacing: DS.Space.m) {
+                planGauge(String(localized: "5 saat"), usage.fiveHour)
+                planGauge(String(localized: "Haftalık"), usage.week)
+            }
+            .help(String(localized: "Son okuma: \(usage.recordedAt.formatted(date: .abbreviated, time: .shortened))"))
+        } else {
+            Text("Okuma yok")
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+    }
+
+    private func planGauge(_ title: String, _ percent: Double?) -> some View {
+        HStack(spacing: DS.Space.xs) {
+            Text(title)
+                .foregroundStyle(.secondary)
+            if let percent {
+                Text(percent / 100, format: .percent.precision(.fractionLength(0)))
+                    .monospacedDigit()
+                    .foregroundStyle(percent >= 90 ? Color.red : percent >= 75 ? Color.orange : Color.primary)
+            } else {
+                Text(verbatim: "–")
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .lineLimit(1)
     }
 
     // MARK: Time in front
@@ -255,6 +307,11 @@ struct UsagePage: View {
         }
         activity = points
         self.totals = totals
+        let now = Date()
+        planUsage = Dictionary(uniqueKeysWithValues: model.library.profiles.compactMap { profile in
+            PlanUsage.read(fromDataDirectory: model.paths.effectiveDesktopDataDirectory(for: profile), now: now)
+                .map { (profile.id, $0) }
+        })
         loaded = true
     }
 }

@@ -5509,16 +5509,6 @@
         }
       }
     },
-    "Kullanım sınırları Claude'un ayarlarında görünür.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Usage limits appear in Claude's settings."
-          }
-        }
-      }
-    },
     "Kur": {
       "localizations": {
         "en": {
@@ -10721,6 +10711,76 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rests the account for the given number of hours and lets you know when it's over. 0 hours ends the rest."
+          }
+        }
+      }
+    },
+    "Kullanım sınırları için yukarıdaki Plan limitleri bölümüne bak.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For usage limits, see the Plan limits section above."
+          }
+        }
+      }
+    },
+    "Plan limitleri": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plan limits"
+          }
+        }
+      }
+    },
+    "Claude'un her hesabın klasörüne yazdığı son okuma. Değer, hesap Claude'da açılınca yenilenir. Süresi geçen pencere gösterilmez.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The last reading Claude wrote to each account's folder. It updates when the account is open in Claude. A window that has passed isn't shown."
+          }
+        }
+      }
+    },
+    "5 saat": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "5 hours"
+          }
+        }
+      }
+    },
+    "Haftalık": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weekly"
+          }
+        }
+      }
+    },
+    "Son okuma: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last reading: %@"
+          }
+        }
+      }
+    },
+    "Okuma yok": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No reading"
           }
         }
       }
