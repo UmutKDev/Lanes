@@ -8213,12 +8213,12 @@
         }
       }
     },
-    "Yalnız Lanes'in başlattığı oturumlar bildirim gönderir. Bu ayarı açmadan önce başlamış oturumları yeniden başlat.": {
+    "Yalnız Lanes'in başlattığı oturumlar bildirim gönderir. Bu oturumlarda Claude Code'un \"Betik Düzenleyici\" adıyla gelen kendi bildirimi kapanır, yerine hesabın adını taşıyan Lanes bildirimi gelir. Bu ayarı açmadan önce başlamış oturumları yeniden başlat.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Only sessions started by Lanes send notifications. Restart sessions that began before you turned this on."
+            "value": "Only sessions started by Lanes send notifications. In those sessions Claude Code's own notification, which shows up as \"Script Editor\", is turned off and a Lanes notification with the account's name comes instead. Restart sessions that began before you turned this on."
           }
         }
       }

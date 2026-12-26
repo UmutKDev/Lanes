@@ -122,7 +122,7 @@ struct IntegrationsPage: View {
             } header: {
                 Text("Claude Code bildirimleri")
             } footer: {
-                Text("Yalnız Lanes'in başlattığı oturumlar bildirim gönderir. Bu ayarı açmadan önce başlamış oturumları yeniden başlat.")
+                Text("Yalnız Lanes'in başlattığı oturumlar bildirim gönderir. Bu oturumlarda Claude Code'un \"Betik Düzenleyici\" adıyla gelen kendi bildirimi kapanır, yerine hesabın adını taşıyan Lanes bildirimi gelir. Bu ayarı açmadan önce başlamış oturumları yeniden başlat.")
             }
 
             Section {
