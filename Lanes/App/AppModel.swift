@@ -142,6 +142,9 @@ final class AppModel {
     /// Sessions started outside Lanes notify too: the hook goes into each
     /// account's own Claude Code settings.json. Off by default.
     private(set) var doneNoticesInAccountFiles = UserDefaults.standard.bool(forKey: Preferences.Key.doneNoticesInAccountFiles)
+    /// Whether each account's Claude Code is kept out of the other
+    /// accounts' folders. Off by default.
+    private(set) var readGuardEnabled = UserDefaults.standard.bool(forKey: Preferences.Key.claudeCodeReadGuard)
     @ObservationIgnored private let displayWatcher = DisplayWatcher()
     /// What the Lanes Focus filter of the active Focus asks for. nil while
     /// no Focus with a Lanes filter is on.
@@ -1011,6 +1014,7 @@ final class AppModel {
         }
         if changed { publishExtensionAccounts() }
         warnAboutIdentityMismatches()
+        applyReadGuard()
     }
 
     /// Hands the account list to the Safari, Chrome and Edge extensions,
@@ -1966,6 +1970,40 @@ final class AppModel {
         refreshDoneNotices()
     }
 
+    func setReadGuard(enabled: Bool) {
+        readGuardEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: Preferences.Key.claudeCodeReadGuard)
+        applyReadGuard()
+    }
+
+    /// Writes or takes out the deny rules in every account's own Claude
+    /// Code settings.json to match the setting. Only accounts with their
+    /// own Claude Code folder, and only once that folder exists; a file
+    /// that is not a JSON object is left alone.
+    func applyReadGuard() {
+        for profile in library.profiles {
+            guard let folder = paths.claudeCodeConfigDirectory(for: profile),
+                  FileManager.default.fileExists(atPath: folder.path) else { continue }
+            let file = ClaudeCodeAccountHooks.settingsFile(in: folder).resolvingSymlinksInPath()
+            let rules = readGuardEnabled
+                ? ClaudeCodeReadGuard.rules(forFolders: ClaudeCodeReadGuard.foreignFolders(for: profile, in: library, paths: paths))
+                : []
+            let exists = FileManager.default.fileExists(atPath: file.path)
+            let existing = try? Data(contentsOf: file)
+            guard !exists || existing != nil,
+                  let updated = ClaudeCodeReadGuard.applying(rules, to: existing, paths: paths) else { continue }
+            do {
+                let permissions = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.posixPermissions]
+                try updated.write(to: file, options: .atomic)
+                if let permissions {
+                    try? FileManager.default.setAttributes([.posixPermissions: permissions], ofItemAtPath: file.path)
+                }
+            } catch {
+                Log.app.error("Writing an account's Claude Code read rules failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
     func setDoneNoticesInAccountFiles(_ enabled: Bool) {
         doneNoticesInAccountFiles = enabled
         UserDefaults.standard.set(enabled, forKey: Preferences.Key.doneNoticesInAccountFiles)
@@ -2610,6 +2648,7 @@ final class AppModel {
             SpotlightIndex.update(library.activeProfiles)
             publishExtensionAccounts()
             if doneNoticesEnabled { applyDoneNoticeFiles() }
+            applyReadGuard()
             CommandLineTool.writeMap(library: library, paths: paths, hookSettings: doneNoticeSettingsFiles())
             if let setAside {
                 notice = Notice(kind: .warning, message: String(localized: "Okunamayan hesap listesi \(setAside.lastPathComponent) adıyla aynı klasörde saklandı."))

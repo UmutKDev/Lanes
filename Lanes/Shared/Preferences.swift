@@ -41,6 +41,10 @@ enum Preferences {
         /// On unless turned off: before opening an account, Lanes raises
         /// its Claude worktree cleanup to a year. See `WorktreeReapGuard`.
         static let protectsWorktrees = "protectsWorktrees"
+        /// Off unless turned on: each account's Claude Code settings.json
+        /// gets deny rules for the other accounts' folders. See
+        /// `ClaudeCodeReadGuard`.
+        static let claudeCodeReadGuard = "claudeCodeReadGuard"
         /// When a link falls to "Öndeki hesap" while several accounts are
         /// open, Lanes asks which one with a menu at the pointer.
         static let linkAsksWhenSeveralOpen = "linkAsksWhenSeveralOpen"

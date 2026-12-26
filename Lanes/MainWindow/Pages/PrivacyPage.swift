@@ -30,7 +30,13 @@ struct PrivacyPage: View {
                     systemImage: "terminal",
                     title: "Çalışan Claude'ların komut satırı",
                     detail: "Her Claude'un hangi hesaba ait olduğunu bulmak için.",
-                    help: "Ortam değişkenleri okunmadan atılır."
+                    help: "Ortam değişkenleri okunmadan atılır. Sağlık sayfası, Claude'un kendi çoklu hesap desteğini açıp açmadığını yardımcı süreçlerinin komut satırından okur."
+                )
+                PrivacyItem(
+                    systemImage: "gauge.with.dots.needle.50percent",
+                    title: "Plan kullanımı",
+                    detail: "Claude'un her hesabın klasörüne yazdığı 5 saatlik ve haftalık yüzdeler.",
+                    help: "Yalnız Kullanım sayfası açılınca plan-usage-history.json okunur ve hiçbir yere kaydedilmez. Lanes giriş yapmaz, claude.ai'ye ya da Anahtar Zinciri'ne bakmaz."
                 )
                 PrivacyItem(
                     systemImage: "info.circle",
@@ -169,6 +175,18 @@ struct PrivacyPage: View {
                     detail: "Yalnız Bitti Haberi açıkken. Hesabın settings.json dosyası yalnız \"Terminalde doğrudan açılanlar da\" açıkken değişir.",
                     help: "\"Terminalde doğrudan açılanlar da\" kapalıyken hesabın settings.json dosyası okunmaz. Açıkken Lanes bu dosyaya yalnız kendi kancasını ve, dosya bir kanal seçmemişse, Claude Code'un bildirim kanalını ekler; ayar kapanınca ikisini de geri siler. Kanca, Claude Code'un verisini okumadan atar ve bir olay dosyasına yalnız hesabı, olayı, terminal adını ve proje yolunu yazar; Lanes bu dosyayı bildirimi gösterince siler. Özellik kapatılınca klasör silinir.",
                     path: model.paths.root.appendingPathComponent(ClaudeCodeHooks.folderName, isDirectory: true)
+                )
+                PrivacyItem(
+                    systemImage: "arrow.triangle.branch",
+                    title: "Worktree koruması",
+                    detail: "Hesap açılmadan önce, hesabın claude_desktop_config.json dosyasında tek bir ayar.",
+                    help: "Lanes yalnız preferences.ccWorktreeReapAfterHours değerini 8760 yapar, dosyanın geri kalanı olduğu gibi kalır. Okunamayan bir dosyaya dokunmaz. Sağlık sayfasından kapatılabilir; kapatmak yazılmış değeri geri almaz."
+                )
+                PrivacyItem(
+                    systemImage: "lock.rectangle.stack",
+                    title: "Hesaplar arası okuma engeli",
+                    detail: "Yalnız açıkken. Hesabın Claude Code settings.json dosyasına öteki hesapların klasörleri için engel kuralları.",
+                    help: "Lanes yalnız kendi Read ve Edit kurallarını ekler; dosyanın geri kalanı ve senin kuralların olduğu gibi kalır. Ayar kapanınca kurallarını geri siler."
                 )
                 PrivacyItem(
                     systemImage: "gearshape",
