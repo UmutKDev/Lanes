@@ -37,6 +37,12 @@ enum Preferences {
         static let clipboardGuardEnabled = "clipboardGuardEnabled"
         static let doneNoticeKinds = "doneNoticeKinds"
         static let doneNoticesWhileTerminalInFront = "doneNoticesWhileTerminalInFront"
+        /// On unless turned off: before opening an account, Lanes raises
+        /// its Claude worktree cleanup to a year. See `WorktreeReapGuard`.
+        static let protectsWorktrees = "protectsWorktrees"
+        /// When a link falls to "Öndeki hesap" while several accounts are
+        /// open, Lanes asks which one with a menu at the pointer.
+        static let linkAsksWhenSeveralOpen = "linkAsksWhenSeveralOpen"
     }
 
     /// Whether this launch should open the Başlarken tour: a new install

@@ -15,6 +15,10 @@ struct HealthPage: View {
     @State private var checkingSignatures = false
     /// Bumped after "Yeniden Al", since the link default is not observable.
     @State private var linkHandlerRefresh = 0
+    /// Claude's own multi-account flag, read from a running Claude's
+    /// helpers. nil while no Claude runs.
+    @State private var multiAccountStatus: String?
+    @AppStorage(Preferences.Key.protectsWorktrees) private var protectsWorktrees = true
 
     /// Reveals an orphan folder without creating it. If it is gone (deleted
     /// in Finder since the page opened), beeps and rescans the list.
@@ -45,6 +49,12 @@ struct HealthPage: View {
                 }
                 linkHandlerRow
                 permissionRow
+                worktreeRow
+                if multiAccountStatus == "supported" {
+                    HealthRow(state: .info, title: String(localized: "Claude birden çok hesabı kendisi açabiliyor")) {
+                        Text("Claude'un kendi çoklu hesap desteği bu Mac'te açıldı. Lanes'i kullanmaya devam edebilirsin. İstersen Claude'un kendi yolunu da deneyebilirsin.")
+                    }
+                }
             } header: {
                 Text("Claude")
             }
@@ -78,6 +88,8 @@ struct HealthPage: View {
             }
 
             cloneSection
+
+            duplicateAccountsSection
 
             Section("Claude Code") {
                 if !lookedForClaudeCommand {
@@ -156,6 +168,7 @@ struct HealthPage: View {
             permission = await AppleEvents.reopenPermission(bundleIdentifier: ClaudeInstallation.bundleIdentifier)
             claudeCommand = await ClaudeCommandLocator.find()
             lookedForClaudeCommand = true
+            multiAccountStatus = DesktopFeatureProbe.multiAccountStatus(of: model.instances.map(\.pid))
         }
     }
 
@@ -237,6 +250,10 @@ struct HealthPage: View {
         if !model.legacyClones.isEmpty {
             failing.append(.warning)
         }
+        failing += model.duplicateAccountGroups.map { _ in DSStatus.warning }
+        if !protectsWorktrees, model.library.profiles.count > 1 {
+            failing.append(.warning)
+        }
         return failing
     }
 
@@ -253,6 +270,25 @@ struct HealthPage: View {
             return model.isLinkRoutingOn ? .ok : .warning
         }
         return .warning
+    }
+
+    // MARK: Duplicate accounts
+
+    /// Only shown when two Lanes accounts are signed in to one claude.ai
+    /// account: they share limits, and links can't tell them apart.
+    @ViewBuilder
+    private var duplicateAccountsSection: some View {
+        let groups = model.duplicateAccountGroups
+        if !groups.isEmpty {
+            Section("Aynı hesap") {
+                ForEach(groups, id: \.first?.id) { group in
+                    let names = group.map(\.name).formatted(.list(type: .and))
+                    HealthRow(state: .warning, title: String(localized: "\(names) aynı Claude hesabında")) {
+                        Text("Bu hesaplar aynı limitleri kullanıyor. Birinden çıkış yapıp başka bir hesapla giriş yapabilirsin.")
+                    }
+                }
+            }
+        }
     }
 
     // MARK: Clones
@@ -355,6 +391,25 @@ struct HealthPage: View {
     }
 
     @ViewBuilder
+    /// Claude removes Code tab worktrees it thinks are stale after a day,
+    /// also ones another account is using (anthropics/claude-code#104732).
+    @ViewBuilder
+    private var worktreeRow: some View {
+        let toggle = Toggle(String(localized: "Worktree koruması"), isOn: $protectsWorktrees)
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .controlSize(.small)
+        if protectsWorktrees {
+            HealthRow(state: .good, title: String(localized: "Worktree koruması açık")) {
+                Text("Lanes bir hesabı açmadan önce Claude'un worktree temizliğini bir yıla çıkarır. Böylece bir hesap ötekinin worktree'sini silmez.")
+            } accessory: { toggle }
+        } else {
+            HealthRow(state: model.library.profiles.count > 1 ? .warning : .info, title: String(localized: "Worktree koruması kapalı")) {
+                Text("İki hesap aynı depoda worktree kullanırsa biri ötekinin bir gün dokunulmamış worktree'sini kaydedilmemiş değişiklikleriyle birlikte silebilir.")
+            } accessory: { toggle }
+        }
+    }
+
     private var permissionRow: some View {
         switch permission {
         case nil:
