@@ -1760,30 +1760,6 @@ final class AppModel {
         UserDefaults.standard.set(SessionMoveLog.encode(sessionMoves), forKey: Self.sessionMovesKey)
     }
 
-    /// "Limite Takıldı, taşı": the account rests for Claude's usage window
-    /// and its newest Claude Code session continues with the next account.
-    func continueAfterLimit(_ profile: Profile) {
-        guard let target = handoffTarget(for: profile) else { return }
-        guard let session = claudeCodeSessions(for: profile).sessions.first else {
-            notice = Notice(kind: .info, message: String(localized: "\(profile.name) hesabında taşınacak Claude Code oturumu yok."))
-            return
-        }
-        if !profile.isResting(at: Date()) {
-            setLimited(profile, until: LimitWatch.until(hours: LimitWatch.handoffRestHours, from: Date()))
-        }
-        continueSession(session, of: profile, with: target)
-    }
-
-    /// The account that would continue this one's newest session after a
-    /// limit, or nil when there is no session or no account to take it.
-    func handoffTarget(for profile: Profile) -> Profile? {
-        let sourceProjects = paths.effectiveClaudeCodeConfigDirectory(for: profile).appendingPathComponent("projects", isDirectory: true)
-        return LimitWatch.handoffTarget(for: profile, in: library, now: Date()) { candidate in
-            self.paths.claudeCodeConfigDirectory(for: candidate) != nil
-                || SessionHandoff.isSameFolder(sourceProjects, self.paths.effectiveClaudeCodeConfigDirectory(for: candidate).appendingPathComponent("projects", isDirectory: true))
-        }
-    }
-
     /// Copies the account's own Claude Code sessions from `~/.claude` into
     /// its own folder. The Claude app keeps listing the Code sessions it
     /// started while the account shared `~/.claude`; without their files in
@@ -2202,8 +2178,9 @@ final class AppModel {
     // MARK: Limit Nöbeti
 
     /// Marks the account as having hit its Claude limit until `date`, or
-    /// ends its rest when `date` is nil. Links go to its stand-in
-    /// meanwhile, and a notification says when the rest is over.
+    /// ends its rest when `date` is nil. A notification says when the rest
+    /// is over. Links and sessions stay with the account: Lanes never moves
+    /// work to another account because of a usage limit.
     func setLimited(_ profile: Profile, until date: Date?) {
         guard var updated = self.profile(withID: profile.id) else { return }
         updated.limitedUntil = date
@@ -2224,11 +2201,7 @@ final class AppModel {
             Notifier.schedule(.limitReset, identifier: identifier, body: String(localized: "\(name) yeniden kullanılabilir."), at: date)
         }
         let time = date.formatted(date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated, time: .shortened)
-        if let standIn = LimitWatch.standIn(for: updated, in: library, now: Date()) {
-            notice = Notice(kind: .info, message: String(localized: "\(profile.name) \(time) saatine kadar dinleniyor. Bağlantılar bu sürede \(standIn.name) hesabına gidecek."))
-        } else {
-            notice = Notice(kind: .warning, message: String(localized: "\(profile.name) \(time) saatine kadar dinleniyor ama aynı türde dinlenmeyen başka hesap yok, bağlantılar yine bu hesaba gider."))
-        }
+        notice = Notice(kind: .info, message: String(localized: "\(profile.name) \(time) saatine kadar dinleniyor. Bitince haber veririm."))
     }
 
     // MARK: Command line tool
@@ -2249,11 +2222,6 @@ final class AppModel {
         guard var updated = self.profile(withID: profile.id) else { return }
         updated.linkedFolders.removeAll { $0 == path }
         updateProfile(updated)
-    }
-
-    /// The account that takes this one's links while it rests.
-    func limitStandIn(for profile: Profile) -> Profile? {
-        LimitWatch.standIn(for: profile, in: library, now: Date())
     }
 
     static func restNotificationID(_ id: ProfileID) -> String {
@@ -2754,8 +2722,7 @@ final class AppModel {
     }
 
     /// Sends a routable link to the account the rules pick, opening it first
-    /// when it is closed. An account resting after its limit hands the link
-    /// to its stand-in.
+    /// when it is closed.
     private func deliver(_ link: ClaudeLink, route: ClaudeLink.Route, source: LinkSourceApp?) async {
         let kind = Self.kindName(link)
         let focusTarget = focusSettings?.linkProfileID
@@ -2782,11 +2749,7 @@ final class AppModel {
             }
             return
         }
-        let profile = LimitWatch.effective(chosen, in: library, now: Date())
-        if profile.id != chosen.id {
-            Log.app.info("Link handed to a stand-in while the chosen account rests")
-            reason += " " + String(localized: "\(chosen.name) limit sonrası dinlendiği için yerine \(profile.name) seçildi.")
-        }
+        let profile = chosen
         var justOpened = false
         if !isRunning(profile) {
             await openAndWait(profile)

@@ -141,26 +141,6 @@
         }
       }
     },
-    "%@ %@ saatine kadar dinleniyor ama aynı türde dinlenmeyen başka hesap yok, bağlantılar yine bu hesaba gider.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$@ is resting until %2$@, but there's no other non-resting account of the same type, so links still go to this account."
-          }
-        }
-      }
-    },
-    "%@ %@ saatine kadar dinleniyor. Bağlantılar bu sürede %@ hesabına gidecek.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$@ is resting until %2$@. Links will go to %3$@ in the meantime."
-          }
-        }
-      }
-    },
     "%@ (%@) hesabındaki konuşmanın bir kopyası %@ (%@) hesabına geçer. İçinde müşteri ya da işveren bilgisi varsa o hesapta da durur.": {
       "localizations": {
         "en": {
@@ -521,32 +501,12 @@
         }
       }
     },
-    "%@ limit sonrası dinlendiği için yerine %@ seçildi.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%2$@ was chosen because %1$@ is resting after hitting its limit."
-          }
-        }
-      }
-    },
     "%@ saatine kadar dinleniyor.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Resting until %@."
-          }
-        }
-      }
-    },
-    "%@ saatine kadar dinleniyor. Bağlantılar %@ hesabına gidiyor.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Resting until %1$@. Links go to %2$@."
           }
         }
       }
@@ -4395,16 +4355,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Remove Account…"
-          }
-        }
-      }
-    },
-    "Hesabı belirtilen saat kadar dinlenmeye alır. Bağlantılar bu sürede aynı türdeki başka bir hesaba gider. 0 saat dinlenmeyi bitirir.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rests the account for the given number of hours. Links go to another account of the same type meanwhile. 0 hours ends the rest."
           }
         }
       }
@@ -10465,26 +10415,6 @@
         }
       }
     },
-    "Son Oturumu %@ Hesabına Taşı": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Move Last Session to %@"
-          }
-        }
-      }
-    },
-    "En son Claude Code oturumu %@ hesabında kaldığı yerden sürer. Code sekmesinde başladıysa orada açılır. %@ 5 saat dinlenir.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The latest Claude Code session picks up where it left off in %1$@, in the Code tab if it started there. %2$@ rests for 5 hours."
-          }
-        }
-      }
-    },
     "Hangi hesapta sürsün?": {
       "localizations": {
         "en": {
@@ -10771,6 +10701,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tab strip on top"
+          }
+        }
+      }
+    },
+    "%@ %@ saatine kadar dinleniyor. Bitince haber veririm.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ is resting until %2$@. I'll let you know when it's over."
+          }
+        }
+      }
+    },
+    "Hesabı belirtilen saat kadar dinlenmeye alır ve bitince haber verir. 0 saat dinlenmeyi bitirir.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rests the account for the given number of hours and lets you know when it's over. 0 hours ends the rest."
           }
         }
       }

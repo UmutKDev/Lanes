@@ -1,37 +1,13 @@
 namespace Lanes.Core;
 
-/// <summary>Accounts that hit their Claude limit rest; their links and the "move session" action go to a stand-in.</summary>
+/// <summary>
+/// Accounts the user marks as limited rest until a time they choose, and Lanes reminds them.
+/// Lanes never moves links or sessions to another account because one reached its limit:
+/// Anthropic's terms forbid getting around usage limits.
+/// </summary>
 public static class LimitWatch
 {
     public static readonly int[] PresetHours = [1, 3, 5, 24];
-    public const int HandoffRestHours = 5;
-
-    public static Profile? StandIn(Profile profile, ProfileLibrary library, DateTimeOffset now) =>
-        profile.IsResting(now) ? Next(profile, library, now, p => p.AccountClass == profile.AccountClass) : null;
-
-    public static Profile Effective(Profile profile, ProfileLibrary library, DateTimeOffset now) =>
-        StandIn(profile, library, now) ?? profile;
-
-    public static Profile? HandoffTarget(Profile profile, ProfileLibrary library, DateTimeOffset now, Func<Profile, bool>? usable = null)
-    {
-        usable ??= _ => true;
-        return Next(profile, library, now, p => p.AccountClass == profile.AccountClass && usable(p))
-            ?? Next(profile, library, now, usable);
-    }
-
-    static Profile? Next(Profile profile, ProfileLibrary library, DateTimeOffset now, Func<Profile, bool> matches)
-    {
-        var list = library.Profiles;
-        var start = list.FindIndex(p => p.Id == profile.Id);
-        if (start < 0) return null;
-        for (var offset = 1; offset < Math.Max(list.Count, 1); offset++)
-        {
-            var candidate = list[(start + offset) % list.Count];
-            if (candidate.Id != profile.Id && !candidate.IsArchived && !candidate.IsDefault && !candidate.IsResting(now) && matches(candidate))
-                return candidate;
-        }
-        return null;
-    }
 
     /// <summary>The end of a rest, rounded up to the minute.</summary>
     public static DateTimeOffset Until(int hours, DateTimeOffset now)

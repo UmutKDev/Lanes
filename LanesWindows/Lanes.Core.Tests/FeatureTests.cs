@@ -205,21 +205,6 @@ public class SceneAndLimitTests
     }
 
     [Fact]
-    public void StandInSkipsMainAndRestingAccounts()
-    {
-        var now = DateTimeOffset.UtcNow;
-        var lib = new ProfileLibrary();
-        var main = new Profile { Id = "m", IsDefault = true };
-        var a = new Profile { Id = "a", LimitedUntil = now.AddHours(1) };
-        var b = new Profile { Id = "b", LimitedUntil = now.AddHours(1) };
-        var c = new Profile { Id = "c" };
-        lib.Profiles.AddRange([main, a, b, c]);
-        Assert.Same(c, LimitWatch.StandIn(a, lib, now));
-        Assert.Null(LimitWatch.StandIn(c, lib, now));
-        Assert.Same(c, LimitWatch.Effective(a, lib, now));
-    }
-
-    [Fact]
     public void UntilRoundsUpToMinute()
     {
         var now = new DateTimeOffset(2026, 12, 25, 10, 0, 30, TimeSpan.Zero);

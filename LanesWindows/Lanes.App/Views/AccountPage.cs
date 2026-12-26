@@ -251,7 +251,7 @@ static class AccountFields
         return line;
     }
 
-    /// <summary>Whose account it is. When an account rests, Lanes picks a stand-in of the same type.</summary>
+    /// <summary>Whose account it is: personal, employer or client.</summary>
     public static ComboBox Type(string selected, Action<string> changed, double width)
     {
         var types = new List<(string, string)> { ("personal", L.S("Kişisel", "Personal")), ("employer", L.S("İşveren", "Employer")), ("client", L.S("Müşteri", "Client")) };
