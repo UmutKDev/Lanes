@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import LanesCore
 
 /// The Accessibility permission, which tab mode needs to move and resize
 /// Claude's windows. Lanes asks for it only when tab mode is turned on.
@@ -27,26 +28,6 @@ enum AccessibilityPermission {
 struct AccessibilityWindow {
     let element: AXUIElement
 
-    /// The app's focused window, else its main window, else its first
-    /// standard window.
-    static func main(of pid: pid_t) -> AccessibilityWindow? {
-        let app = AXUIElementCreateApplication(pid)
-        for attribute in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
-            if let element = elementValue(app, attribute) {
-                return AccessibilityWindow(element: element)
-            }
-        }
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
-              let windows = value as? [AXUIElement] else { return nil }
-        let standard = windows.first { window in
-            var subrole: CFTypeRef?
-            AXUIElementCopyAttributeValue(window, kAXSubroleAttribute as CFString, &subrole)
-            return (subrole as? String) == kAXStandardWindowSubrole
-        }
-        return (standard ?? windows.first).map(AccessibilityWindow.init(element:))
-    }
-
     /// All of the app's windows.
     static func all(of pid: pid_t) -> [AccessibilityWindow] {
         let app = AXUIElementCreateApplication(pid)
@@ -62,6 +43,27 @@ struct AccessibilityWindow {
     static func setHidden(_ hidden: Bool, pid: pid_t) -> Bool {
         let app = AXUIElementCreateApplication(pid)
         return AXUIElementSetAttributeValue(app, kAXHiddenAttribute as CFString, hidden as CFBoolean) == .success
+    }
+
+    /// Whether the whole app is hidden, read straight from the app, or nil
+    /// when the app does not say. `NSRunningApplication.isHidden` catches up
+    /// only a moment later.
+    static func isHidden(pid: pid_t) -> Bool? {
+        let app = AXUIElementCreateApplication(pid)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXHiddenAttribute as CFString, &value) == .success else { return nil }
+        return value as? Bool
+    }
+
+    var subrole: String? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &value) == .success else { return nil }
+        return value as? String
+    }
+
+    /// Whether both stand for the same window.
+    func isSame(as other: AccessibilityWindow) -> Bool {
+        CFEqual(element, other.element)
     }
 
     /// Top-left origin, like every Accessibility frame.
@@ -127,13 +129,16 @@ struct AccessibilityWindow {
     }
 }
 
-/// Calls back when a window moves or changes size.
+/// Calls back when a window moves, changes size or closes.
 final class AccessibilityWindowObserver {
+    private static let notifications = [kAXMovedNotification, kAXResizedNotification, kAXUIElementDestroyedNotification]
+    let window: AccessibilityWindow
     private var observer: AXObserver?
     private let element: AXUIElement
     private let onChange: () -> Void
 
     init?(pid: pid_t, window: AccessibilityWindow, onChange: @escaping () -> Void) {
+        self.window = window
         self.element = window.element
         self.onChange = onChange
         var created: AXObserver?
@@ -145,7 +150,7 @@ final class AccessibilityWindowObserver {
         guard status == .success, let created else { return nil }
         observer = created
         let refcon = Unmanaged.passUnretained(self).toOpaque()
-        for notification in [kAXMovedNotification, kAXResizedNotification] {
+        for notification in Self.notifications {
             AXObserverAddNotification(created, element, notification as CFString, refcon)
         }
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(created), .defaultMode)
@@ -153,7 +158,7 @@ final class AccessibilityWindowObserver {
 
     func stop() {
         guard let observer else { return }
-        for notification in [kAXMovedNotification, kAXResizedNotification] {
+        for notification in Self.notifications {
             AXObserverRemoveNotification(observer, element, notification as CFString)
         }
         CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .defaultMode)
@@ -162,5 +167,104 @@ final class AccessibilityWindowObserver {
 
     deinit {
         stop()
+    }
+}
+
+/// Each account's main Claude window, picked by `ClaudeWindowPick`: the
+/// window Lanes moves. Settings, About and dialogs are never picked, and
+/// a picked window stays picked while it is open, even when another of
+/// Claude's windows takes the focus.
+@MainActor
+final class ClaudeMainWindows {
+    static let shared = ClaudeMainWindows()
+    private var picked: [pid_t: AccessibilityWindow] = [:]
+
+    func window(of pid: pid_t) -> AccessibilityWindow? {
+        guard NSRunningApplication(processIdentifier: pid) != nil else {
+            picked[pid] = nil
+            return nil
+        }
+        let windows = AccessibilityWindow.all(of: pid)
+        let previous = picked[pid]
+        let candidates = windows.map { window in
+            let size = window.frame?.size ?? .zero
+            return ClaudeWindowPick.Candidate(
+                isStandard: window.subrole == kAXStandardWindowSubrole,
+                width: Double(size.width),
+                height: Double(size.height),
+                isMinimized: window.isMinimized,
+                wasPicked: previous.map(window.isSame(as:)) ?? false
+            )
+        }
+        guard let index = ClaudeWindowPick.choose(candidates) else {
+            picked[pid] = nil
+            return nil
+        }
+        let window = windows[index]
+        if previous.map(window.isSame(as:)) != true {
+            Log.windows.notice("Picked an account's main window (\(windows.count, privacy: .public) windows, PID \(pid, privacy: .public))")
+        }
+        picked[pid] = window
+        return window
+    }
+}
+
+/// Hides accounts' Claudes for single-window mode, tab mode and focus
+/// mode, and brings them back. A clone kept out of the Dock runs as an
+/// accessory app, which macOS does not hide on request, so its windows go
+/// to the Dock instead and come back from there.
+@MainActor
+final class AccountHider {
+    static let shared = AccountHider()
+    /// Accounts whose windows Lanes minimized because macOS would not hide them.
+    private var minimizedPIDs: Set<pid_t> = []
+
+    func wasMinimized(_ pid: pid_t) -> Bool {
+        minimizedPIDs.contains(pid)
+    }
+
+    func hide(pid: pid_t) {
+        guard let app = NSRunningApplication(processIdentifier: pid) else { return }
+        if app.activationPolicy == .regular, app.hide() { return }
+        if AccessibilityWindow.setHidden(true, pid: pid), AccessibilityWindow.isHidden(pid: pid) == true {
+            return
+        }
+        guard AccessibilityPermission.isGranted else {
+            Log.windows.notice("Could not hide an account: not hideable and no Accessibility permission")
+            return
+        }
+        var minimized = false
+        for window in AccessibilityWindow.all(of: pid) where !window.isMinimized && !window.isFullScreen {
+            minimized = window.setMinimized(true) || minimized
+        }
+        if minimized {
+            minimizedPIDs.insert(pid)
+            Log.windows.notice("Minimized an account that would not hide (PID \(pid, privacy: .public))")
+        }
+    }
+
+    /// Undoes `hide`. Synchronous where it can be, so it also works while
+    /// Lanes quits.
+    func show(pid: pid_t) {
+        if !AccessibilityWindow.setHidden(false, pid: pid) {
+            NSRunningApplication(processIdentifier: pid)?.unhide()
+        }
+        guard minimizedPIDs.remove(pid) != nil else { return }
+        for window in AccessibilityWindow.all(of: pid) where window.isMinimized {
+            window.setMinimized(false)
+        }
+    }
+
+    /// Brings back only what Lanes minimized, leaving hidden apps hidden.
+    func restoreMinimized(pid: pid_t) {
+        guard minimizedPIDs.contains(pid) else { return }
+        show(pid: pid)
+    }
+
+    /// Lanes is quitting: windows it minimized come back.
+    func restoreAll() {
+        for pid in minimizedPIDs {
+            show(pid: pid)
+        }
     }
 }

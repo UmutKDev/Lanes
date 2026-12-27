@@ -163,6 +163,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         model.flushFrontTime()
         singleWindowController?.restoreAccounts()
+        AccountHider.shared.restoreAll()
     }
 
     private func replyToTerminate() {

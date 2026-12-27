@@ -30,6 +30,9 @@ enum InstanceLauncher {
     @discardableResult
     static func activate(pid: pid_t) async -> Bool {
         guard let app = NSRunningApplication(processIdentifier: pid) else { return false }
+        // An account whose windows Lanes put in the Dock gets them back first,
+        // so the reopen below doesn't look for them on another desktop.
+        AccountHider.shared.restoreMinimized(pid: pid)
         // Since macOS 14 only the active app can hand activation over. From
         // a global shortcut or the menu bar panel Lanes is in the background,
         // so it first asks to become active itself; the key press that got

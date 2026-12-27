@@ -126,7 +126,7 @@ final class TabStripController: NSObject, NSWindowDelegate {
         // Tab mode hid the other accounts; without the strip there would be
         // no way back to them, so they all come back.
         for instance in model.instances where instance.profileID != nil {
-            NSRunningApplication(processIdentifier: instance.pid)?.unhide()
+            AccountHider.shared.show(pid: instance.pid)
         }
         Log.app.info("Tab mode off")
     }
@@ -184,7 +184,7 @@ final class TabStripController: NSObject, NSWindowDelegate {
         // A Claude that just started needs a moment for its window.
         var window: AccessibilityWindow?
         for _ in 0..<(wasRunning ? 3 : 40) {
-            if let pid = model.instance(for: profile)?.pid, let found = AccessibilityWindow.main(of: pid) {
+            if let pid = model.instance(for: profile)?.pid, let found = ClaudeMainWindows.shared.window(of: pid) {
                 window = found
                 break
             }
@@ -200,10 +200,11 @@ final class TabStripController: NSObject, NSWindowDelegate {
         snapActiveWindow()
     }
 
-    /// Hides, never quits, the other accounts' Claudes.
+    /// Hides, never quits, the other accounts' Claudes. Clones kept out of
+    /// the Dock can't be hidden like other apps; their windows go to the Dock.
     private func hideOtherAccounts(except profile: Profile) {
         for instance in model.instances where instance.profileID != nil && instance.profileID != profile.id {
-            NSRunningApplication(processIdentifier: instance.pid)?.hide()
+            AccountHider.shared.hide(pid: instance.pid)
         }
     }
 
@@ -212,7 +213,7 @@ final class TabStripController: NSObject, NSWindowDelegate {
         guard !isApplying, let panel, AccessibilityPermission.isGranted,
               let id = activeProfileID, let profile = model.profile(withID: id),
               let pid = model.instance(for: profile)?.pid,
-              let window = AccessibilityWindow.main(of: pid),
+              let window = ClaudeMainWindows.shared.window(of: pid),
               !window.isFullScreen, !window.isMinimized else { return }
         let target = TabGeometry.claudeFrame(strip: panel.frame, contentHeight: contentHeight, mainScreenHeight: mainScreenHeight)
         if let current = window.frame, TabGeometry.isClose(current, target) {
@@ -230,7 +231,7 @@ final class TabStripController: NSObject, NSWindowDelegate {
     }
 
     private func observe(_ window: AccessibilityWindow, pid: pid_t) {
-        guard observedPID != pid || windowObserver == nil else { return }
+        if observedPID == pid, let windowObserver, windowObserver.window.isSame(as: window) { return }
         windowObserver?.stop()
         observedPID = pid
         windowObserver = AccessibilityWindowObserver(pid: pid, window: window) { [weak self] in
@@ -245,8 +246,13 @@ final class TabStripController: NSObject, NSWindowDelegate {
     /// The user moved or resized Claude's window: the strip follows.
     private func claudeWindowChanged() {
         guard !isApplying, let panel, let pid = observedPID,
-              let window = AccessibilityWindow.main(of: pid), let frame = window.frame,
-              !window.isFullScreen else { return }
+              let window = ClaudeMainWindows.shared.window(of: pid) else { return }
+        // The watched window closed and another became the main one.
+        if let windowObserver, !windowObserver.window.isSame(as: window) {
+            snapActiveWindow()
+            return
+        }
+        guard let frame = window.frame, !window.isFullScreen else { return }
         let strip = TabGeometry.stripFrame(above: frame, stripHeight: Self.stripHeight, mainScreenHeight: mainScreenHeight)
         contentHeight = frame.height
         guard !TabGeometry.isClose(strip, panel.frame) else { return }
@@ -261,6 +267,7 @@ final class TabStripController: NSObject, NSWindowDelegate {
         guard let panel else { return }
         if pid == ProcessInfo.processInfo.processIdentifier { return }
         if let pid, let instance = model.instances.first(where: { $0.pid == pid }), let id = instance.profileID {
+            AccountHider.shared.restoreMinimized(pid: pid)
             panel.orderFrontRegardless()
             if activeProfileID != id {
                 activeProfileID = id

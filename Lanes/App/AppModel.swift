@@ -577,8 +577,9 @@ final class AppModel {
     private func hideOtherAccountsIfFocusing(front pid: pid_t) {
         guard Preferences.focusModeEnabled, !Preferences.tabModeEnabled,
               instances.contains(where: { $0.pid == pid && $0.profileID != nil }) else { return }
+        AccountHider.shared.restoreMinimized(pid: pid)
         for instance in instances where instance.pid != pid && instance.profileID != nil {
-            NSRunningApplication(processIdentifier: instance.pid)?.hide()
+            AccountHider.shared.hide(pid: instance.pid)
         }
     }
 
@@ -2460,7 +2461,7 @@ final class AppModel {
         var frames: [String: SceneWindowFrame] = [:]
         for profile in scene.profiles(in: library) {
             guard let pid = instance(for: profile)?.pid,
-                  let window = AccessibilityWindow.main(of: pid),
+                  let window = ClaudeMainWindows.shared.window(of: pid),
                   !window.isMinimized, !window.isFullScreen,
                   let frame = window.frame else { continue }
             frames[profile.id.rawValue] = SceneWindowFrame(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height)
@@ -2489,7 +2490,7 @@ final class AppModel {
             let frame = CGRect(x: saved.x, y: saved.y, width: saved.width, height: saved.height)
             for _ in 0..<20 {
                 refreshInstances()
-                if let pid = instance(for: profile)?.pid, let window = AccessibilityWindow.main(of: pid), !window.isFullScreen {
+                if let pid = instance(for: profile)?.pid, let window = ClaudeMainWindows.shared.window(of: pid), !window.isFullScreen {
                     window.setFrame(frame)
                     break
                 }
