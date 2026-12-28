@@ -7,6 +7,7 @@ struct AccountMapPage: View {
     @Environment(AppModel.self) private var model
     @AppStorage(Preferences.Key.linkRoutingEnabled) private var isRouting = false
     @AppStorage(Preferences.Key.linkAsksWhenSeveralOpen) private var asksWhenSeveralOpen = false
+    @AppStorage(Preferences.Key.linkAlwaysAsks) private var alwaysAsks = false
 
     var body: some View {
         Form {
@@ -30,9 +31,11 @@ struct AccountMapPage: View {
                     }
                 ))
                 Toggle("Birden çok hesap açıksa sor", isOn: $asksWhenSeveralOpen)
+                    .disabled(!isRouting || alwaysAsks)
+                Toggle("Her bağlantıda hangi hesap diye sor", isOn: $alwaysAsks)
                     .disabled(!isRouting)
             } footer: {
-                footerText("Giriş ve bağlayıcı dönüşleri, akışı başlatan hesaba gider. Tanınmayan bağlantılar yönlendirilmez. Sorma ayarı, bağlantı öndeki hesaba gidecekken açık hesapları imlecin yanında bir menüde gösterir.")
+                footerText("Giriş, bağlayıcı dönüşleri ve tanınmayan bağlantılar az önce kullandığın hesaba gider. \"Birden çok hesap açıksa sor\", bağlantı öndeki hesaba gidecekken açık hesapları imlecin yanında bir menüde gösterir. \"Her bağlantıda hangi hesap diye sor\" kuralları atlar ve her bağlantıda, giriş ve bağlayıcı dönüşleri dahil, hesabı sana sorar.")
             }
             SmartLinkRulesSection(isRouting: isRouting)
             Section {

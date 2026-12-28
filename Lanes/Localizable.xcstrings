@@ -11125,16 +11125,6 @@
         }
       }
     },
-    "Giriş ve bağlayıcı dönüşleri, akışı başlatan hesaba gider. Tanınmayan bağlantılar yönlendirilmez. Sorma ayarı, bağlantı öndeki hesaba gidecekken açık hesapları imlecin yanında bir menüde gösterir.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sign-in and connector returns go to the account that started them. Unknown links aren't routed. With asking on, a link headed for the front account shows the open accounts in a menu at the pointer."
-          }
-        }
-      }
-    },
     "Seçim yapılmadı, iletilmedi.": {
       "localizations": {
         "en": {
@@ -11281,6 +11271,66 @@
           "stringUnit": {
             "state": "translated",
             "value": "Environment variables are dropped unread. The Health page reads from Claude's helper processes' command lines whether Claude has turned on its own multi-account support."
+          }
+        }
+      }
+    },
+    "Her bağlantıda hangi hesap diye sor": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask which account for every link"
+          }
+        }
+      }
+    },
+    "Giriş, bağlayıcı dönüşleri ve tanınmayan bağlantılar az önce kullandığın hesaba gider. \"Birden çok hesap açıksa sor\", bağlantı öndeki hesaba gidecekken açık hesapları imlecin yanında bir menüde gösterir. \"Her bağlantıda hangi hesap diye sor\" kuralları atlar ve her bağlantıda, giriş ve bağlayıcı dönüşleri dahil, hesabı sana sorar.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign-in links, connector returns and unknown links go to the account you just used. \"Ask when several accounts are open\" shows the open accounts in a menu at the pointer when a link would go to the front account. \"Ask which account for every link\" skips the rules and asks you for every link, sign-in and connector returns included."
+          }
+        }
+      }
+    },
+    "%@ hangi hesaba ait?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which account does this %@ belong to?"
+          }
+        }
+      }
+    },
+    " (az önce kullanılan)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " (just used)"
+          }
+        }
+      }
+    },
+    " (kapalı, açılır)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " (closed, will open)"
+          }
+        }
+      }
+    },
+    "Seçilen %@ hesabına iletildi.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent to the chosen account, %@."
           }
         }
       }

@@ -288,6 +288,12 @@ final class AppModel {
                     self.lastFrontProfileID = id
                     self.lastActiveAt[id] = Date()
                     self.noteUsed(id)
+                    // A Lanes account in front may be about to start a
+                    // connector sign-in: make sure its return reaches Lanes,
+                    // not the plain Claude app that took `claude://` back.
+                    if self.library.profile(withID: id)?.isDefault == false {
+                        Task { await self.reclaimLinksIfLost() }
+                    }
                 }
             }
         }
@@ -2793,8 +2799,29 @@ final class AppModel {
             // that started it, when that is clear: the last Claude window
             // in front, a Lanes account, still running, in front a few
             // minutes ago. macOS itself would hand it to the plain Claude
-            // app, which never asked for it.
-            if let link, link.mustNotForward, let starter = returnLinkStarter() {
+            // app, which never asked for it. An unknown Claude link goes
+            // there too: holding it back gives `claude://` to the plain
+            // app for minutes, and a connector return arriving meanwhile
+            // would land there.
+            if let link, link.goesBackToStarter, let picked = askForReturnLinkAccount(link) {
+                let kind = Self.kindName(link)
+                guard let starter = picked else {
+                    logLink(ReceivedLink(kind: kind, receivedAt: Date(), outcome: String(localized: "Seçim yapılmadı, iletilmedi."), source: source?.name))
+                    return
+                }
+                Task {
+                    do {
+                        try await AppleEvents.sendReturnLink(link, toStarter: starter.pid)
+                        _ = await InstanceLauncher.activate(pid: starter.pid)
+                        logLink(ReceivedLink(kind: kind, receivedAt: Date(), outcome: String(localized: "Seçilen \(starter.profile.name) hesabına iletildi."), target: starter.profile.id, source: source?.name))
+                    } catch {
+                        Log.app.error("Return link failed: \(error.localizedDescription)")
+                        holdBack(link, url: url, source: source)
+                    }
+                }
+                return
+            }
+            if let link, link.goesBackToStarter, let starter = returnLinkStarter() {
                 let kind = Self.kindName(link)
                 Task {
                     do {
@@ -2937,26 +2964,69 @@ final class AppModel {
         }
     }
 
-    /// Asks which open account takes a link, with a menu at the pointer,
-    /// when the setting is on, the link was going to the front account and
-    /// two or more Lanes accounts are open. nil when Lanes doesn't ask;
-    /// `.some(nil)` when the menu was closed without a choice.
+    private var linkAlwaysAsks: Bool {
+        UserDefaults.standard.bool(forKey: Preferences.Key.linkAlwaysAsks)
+    }
+
+    /// Asks which account takes a link, with a menu at the pointer. With
+    /// "Her bağlantıda sor" every routable link asks when there are two or
+    /// more Lanes accounts, open ones first, closed ones opened on demand.
+    /// Otherwise only when "Birden çok hesap açıksa sor" is on, the link was
+    /// going to the front account and two or more accounts are open. nil
+    /// when Lanes doesn't ask; `.some(nil)` when the menu was closed
+    /// without a choice.
     private func askForLinkAccount(reason: LinkReason, kind: String) -> Profile?? {
+        let lanesAccounts = library.activeProfiles.filter { !$0.isDefault }
+        let open = lanesAccounts.filter { isRunning($0) }
+        if linkAlwaysAsks {
+            let closed = lanesAccounts.filter { !isRunning($0) }
+            guard lanesAccounts.count > 1 else { return nil }
+            return .some(popUpAccountMenu(title: String(localized: "\(kind) hangi hesapta açılsın?"), accounts: open + closed, marked: linkFrontAccountID(), closed: Set(closed.map(\.id))))
+        }
         guard UserDefaults.standard.bool(forKey: Preferences.Key.linkAsksWhenSeveralOpen) else { return nil }
         switch reason {
         case .frontmost, .defaultAccount: break
         default: return nil
         }
-        let open = library.activeProfiles.filter { !$0.isDefault && isRunning($0) }
         guard open.count > 1 else { return nil }
-        let menu = NSMenu(title: kind)
+        return .some(popUpAccountMenu(title: String(localized: "\(kind) hangi hesapta açılsın?"), accounts: open, marked: nil, closed: []))
+    }
+
+    /// Asks which running account a sign-in, connector return or unknown
+    /// link belongs to, when either ask setting is on and more than one
+    /// Claude is running. The account last in front comes first, marked.
+    /// The plain Claude app is offered too when it runs, since a sign-in
+    /// there sends its return the same way. nil when Lanes doesn't ask;
+    /// `.some(nil)` when the menu was closed without a choice.
+    private func askForReturnLinkAccount(_ link: ClaudeLink) -> (profile: Profile, pid: pid_t)?? {
+        guard linkAlwaysAsks || UserDefaults.standard.bool(forKey: Preferences.Key.linkAsksWhenSeveralOpen) else { return nil }
+        let running = library.activeProfiles.filter { isRunning($0) }
+        guard running.count > 1 else { return nil }
+        let starterID = returnLinkStarter()?.profile.id
+        let ordered = running.filter { $0.id == starterID } + running.filter { $0.id != starterID && !$0.isDefault } + running.filter { $0.isDefault && $0.id != starterID }
+        let title = String(localized: "\(Self.kindName(link)) hangi hesaba ait?")
+        guard let picked = popUpAccountMenu(title: title, accounts: ordered, marked: starterID, closed: []) else { return .some(nil) }
+        guard let pid = instance(for: picked)?.pid else { return .some(nil) }
+        return .some((picked, pid))
+    }
+
+    /// A menu of accounts at the pointer. `marked` gets "az önce
+    /// kullanılan", accounts in `closed` get "kapalı, açılır".
+    private func popUpAccountMenu(title: String, accounts: [Profile], marked: ProfileID?, closed: Set<ProfileID>) -> Profile? {
+        let menu = NSMenu(title: title)
         menu.autoenablesItems = false
-        let header = NSMenuItem(title: String(localized: "\(kind) hangi hesapta açılsın?"), action: nil, keyEquivalent: "")
+        let header = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         header.isEnabled = false
         menu.addItem(header)
         let picker = LinkAccountPicker()
-        for profile in open {
-            let item = NSMenuItem(title: profile.name, action: #selector(LinkAccountPicker.pick(_:)), keyEquivalent: "")
+        for profile in accounts {
+            var name = profile.name
+            if profile.id == marked {
+                name += String(localized: " (az önce kullanılan)")
+            } else if closed.contains(profile.id) {
+                name += String(localized: " (kapalı, açılır)")
+            }
+            let item = NSMenuItem(title: name, action: #selector(LinkAccountPicker.pick(_:)), keyEquivalent: "")
             item.target = picker
             item.representedObject = profile.id.rawValue
             item.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)?
@@ -2965,7 +3035,7 @@ final class AppModel {
         }
         NSApp.activate()
         menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
-        return .some(picker.picked.flatMap { id in open.first { $0.id.rawValue == id } })
+        return picker.picked.flatMap { id in accounts.first { $0.id.rawValue == id } }
     }
 
     /// The account "Öndeki hesap" means for a link: the Lanes account last
