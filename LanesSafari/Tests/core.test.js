@@ -196,3 +196,39 @@ test("empty new tabs are recognized in every browser", () => {
   assert.equal(C.isBlankTabURL("chrome://extensions/"), false);
   assert.equal(C.isBlankTabURL("https://claude.ai/new"), false);
 });
+
+test("backupText keeps what the user set and leaves out per-visit fields", () => {
+  const text = C.backupText({
+    accounts: [{ id: "a1", email: "a@x.com", name: "İş", color: "purple", customName: true, status: "ok", lastSeenAt: 5, savedAt: 6 }],
+    settings: { stripe: false },
+    activeId: "a1",
+  });
+  assert.deepEqual(JSON.parse(text), {
+    v: 1,
+    accounts: [{ id: "a1", email: "a@x.com", name: "İş", color: "purple", customName: true }],
+    settings: { stripe: false },
+  });
+  const again = C.backupText({ accounts: [{ id: "a1", email: "a@x.com", name: "İş", color: "purple", customName: true, status: "expired", lastSeenAt: 9 }], settings: { stripe: false } });
+  assert.equal(again, text, "a page visit alone must not rewrite the copy");
+});
+
+test("parseBackup round-trips and refuses empty or broken copies", () => {
+  const state = { accounts: [{ id: "a1", name: "Ev" }, { id: "a2", name: "İş", pinned: true }], settings: { autoAdd: false } };
+  assert.deepEqual(C.parseBackup(C.backupText(state)), { accounts: state.accounts, settings: { autoAdd: false } });
+  assert.equal(C.parseBackup(C.backupText({ accounts: [], settings: {} })), null);
+  assert.equal(C.parseBackup("{not json"), null);
+  assert.equal(C.parseBackup(null), null);
+  assert.equal(C.parseBackup(JSON.stringify({ v: 2, accounts: [{ id: "a1" }] })), null);
+  assert.deepEqual(C.parseBackup(JSON.stringify({ v: 1, accounts: [{ id: "../x" }, { id: "ok" }] })).accounts, [{ id: "ok" }]);
+});
+
+test("mergeBackup adds only accounts the list lacks", () => {
+  const list = [{ id: "new1", uuid: "u-1", email: "Ada@x.com" }];
+  const saved = [
+    { id: "old1", uuid: "u-1", email: "ada@x.com" },
+    { id: "old2", email: "ADA@x.com" },
+    { id: "old3", uuid: "u-3", email: "bob@x.com" },
+  ];
+  assert.deepEqual(C.mergeBackup(list, saved).map((a) => a.id), ["old3"]);
+  assert.deepEqual(C.mergeBackup([], saved).map((a) => a.id), ["old1", "old2", "old3"]);
+});

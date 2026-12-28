@@ -71,15 +71,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// extensions off until the user turns them on. Asks once, a little
     /// after launch, when Safari already lists it and it is still off. With
     /// the tour pending it waits for a later launch.
+    ///
+    /// Safari can also turn the extension off by itself when Lanes is
+    /// updated. When it was on at the last launch and is off now, Lanes says
+    /// so and offers to open Safari's settings. The accounts come back by
+    /// themselves once it is on again: the extension keeps a copy of its
+    /// list in the Keychain.
     private func offerSafariExtensionOnce() async {
-        let key = "safariExtensionOffered"
-        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        let offeredKey = "safariExtensionOffered"
+        let wasOnKey = "safariExtensionWasOn"
         try? await Task.sleep(nanoseconds: 4_000_000_000)
-        guard await SafariExtensionBridge.state() == .off else { return }
-        UserDefaults.standard.set(true, forKey: key)
+        let state = await SafariExtensionBridge.state()
+        let defaults = UserDefaults.standard
+        let wasOn = defaults.bool(forKey: wasOnKey)
+        if state != .unknown { defaults.set(state == .on, forKey: wasOnKey) }
+        guard state == .off else { return }
+
         let alert = NSAlert()
-        alert.messageText = String(localized: "Lanes artık Safari'de de")
-        alert.informativeText = String(localized: "Safari eklentisi claude.ai hesaplarını tek tıkla değiştirir. Her hesap kendi rengini taşır, oturumlar Anahtar Zinciri'nde saklanır. Açmak için Safari'de Lanes'in kutusunu işaretle.")
+        if wasOn {
+            alert.messageText = String(localized: "Safari eklentisi kapandı")
+            alert.informativeText = String(localized: "Safari, Lanes güncellenince eklentiyi kapattı. Açmak için Safari'de Lanes'in kutusunu yeniden işaretle. Hesapların ve oturumların yerinde, yeniden giriş yapman gerekmez.")
+        } else {
+            guard !defaults.bool(forKey: offeredKey) else { return }
+            alert.messageText = String(localized: "Lanes artık Safari'de de")
+            alert.informativeText = String(localized: "Safari eklentisi claude.ai hesaplarını tek tıkla değiştirir. Her hesap kendi rengini taşır, oturumlar Anahtar Zinciri'nde saklanır. Açmak için Safari'de Lanes'in kutusunu işaretle.")
+        }
+        defaults.set(true, forKey: offeredKey)
         alert.addButton(withTitle: String(localized: "Safari'de Aç"))
         alert.addButton(withTitle: String(localized: "Şimdi Değil"))
         NSApp.activate()

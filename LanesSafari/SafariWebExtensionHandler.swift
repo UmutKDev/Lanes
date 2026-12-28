@@ -103,9 +103,12 @@ enum SessionVault {
 
     struct Failure: Error { let message: String }
 
-    /// Keys the extension makes: "session." followed by an account id.
+    /// Keys the extension makes: "session." followed by an account id, and
+    /// "backup.accounts" for its copy of the account list (names, colors and
+    /// settings, no sessions), which brings the accounts back when the
+    /// browser empties the extension's storage.
     static func isValid(_ key: String) -> Bool {
-        key.hasPrefix("session.") && key.count <= 80
+        key == "backup.accounts" || key.hasPrefix("session.") && key.count <= 80
             && key.unicodeScalars.allSatisfy { CharacterSet.alphanumerics.contains($0) || "._-".unicodeScalars.contains($0) }
     }
 

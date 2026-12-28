@@ -317,6 +317,53 @@
     });
   }
 
+  // Account fields kept in the Keychain copy of the list. Fields that change
+  // on every page load (lastSeenAt, savedAt, status) stay out, so the copy
+  // is written only when something the user would miss changes.
+  const BACKUP_FIELDS = [
+    "id", "uuid", "email", "name", "color", "customName", "customColor", "pinned", "agent",
+    "lanesId", "orgName", "plan", "addedAt", "lastUsedAt", "switches",
+  ];
+
+  /// The Keychain copy of the account list and settings, as JSON text.
+  function backupText(state) {
+    const accounts = (state.accounts || []).map((acc) => {
+      const copy = {};
+      for (const key of BACKUP_FIELDS) if (acc[key] !== undefined) copy[key] = acc[key];
+      return copy;
+    });
+    return JSON.stringify({ v: 1, accounts, settings: state.settings || {} });
+  }
+
+  /// Reads backupText's JSON. Returns null unless it holds at least one
+  /// account with an id, so an empty or broken copy never replaces anything.
+  function parseBackup(text) {
+    if (typeof text !== "string" || !text) return null;
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch (_) {
+      return null;
+    }
+    if (!parsed || parsed.v !== 1 || !Array.isArray(parsed.accounts)) return null;
+    const accounts = parsed.accounts.filter((acc) => acc && typeof acc.id === "string" && /^[A-Za-z0-9_-]{1,60}$/.test(acc.id));
+    if (!accounts.length) return null;
+    const settings = parsed.settings && typeof parsed.settings === "object" ? parsed.settings : {};
+    return { accounts, settings };
+  }
+
+  /// Accounts in a backup that the current list lacks: neither the same id
+  /// nor the same claude.ai account (uuid or e-mail).
+  function mergeBackup(accounts, backupAccounts) {
+    return (backupAccounts || []).filter((saved) => {
+      return !(accounts || []).some((acc) => {
+        if (acc.id === saved.id) return true;
+        if (acc.uuid && saved.uuid && acc.uuid === saved.uuid) return true;
+        return !!(acc.email && saved.email && normalizeEmail(acc.email) === normalizeEmail(saved.email));
+      });
+    });
+  }
+
   const LanesCore = {
     CLAUDE_HOST, CLAUDE_ORIGIN, COLORS, COLOR_ORDER,
     isColor, colorHex, nextColor, isLightSwatch,
@@ -324,7 +371,7 @@
     parseAccount, findAccount, findLanesProfile,
     isClaudeCookie, hasSessionCookie, snapshotCookie, cookieSetDetails, cookieRemoveDetails,
     isClaudeURL, isAuthFlowURL, isBlankTabURL, urlAfterSwitch, titleWithMark, stripTitleMark,
-    timeAgo, matchesSearch, newID, sortAccounts,
+    timeAgo, matchesSearch, newID, sortAccounts, backupText, parseBackup, mergeBackup,
   };
 
   if (typeof module === "object" && module.exports) module.exports = LanesCore;
