@@ -29,9 +29,10 @@ final class SingleWindowController: NSObject, NSWindowDelegate {
     /// Set while Lanes hides the accounts because its window closed or went
     /// to the Dock, so that hiding does not count as the user's.
     @ObservationIgnored private var isClosing = false
-    /// Accounts whose windows Lanes minimized because macOS would not hide
-    /// them (clones kept out of the Dock can't be hidden like other apps).
-    @ObservationIgnored private var minimizedPIDs: Set<pid_t> = []
+    /// Set while one of Lanes's menus is open, so handing the keyboard to
+    /// Claude does not close it.
+    @ObservationIgnored private var isMenuOpen = false
+    @ObservationIgnored private var focusHandBack: Task<Void, Never>?
 
     private(set) var activeProfileID: ProfileID?
     /// True while an account is opening from the list.
@@ -68,6 +69,18 @@ final class SingleWindowController: NSObject, NSWindowDelegate {
             }
             observers.append((workspace, token))
         }
+        let becameActive = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.scheduleFocusHandBack() }
+        }
+        observers.append((NotificationCenter.default, becameActive))
+        let menuOpened = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.isMenuOpen = true }
+        }
+        observers.append((NotificationCenter.default, menuOpened))
+        let menuClosed = NotificationCenter.default.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.isMenuOpen = false }
+        }
+        observers.append((NotificationCenter.default, menuClosed))
         applySetting()
     }
 
@@ -193,6 +206,12 @@ final class SingleWindowController: NSObject, NSWindowDelegate {
         snapActiveWindow()
     }
 
+    /// Clicking the Lanes window, while Lanes was already in front, makes
+    /// it key without making Lanes active again.
+    func windowDidBecomeKey(_ notification: Notification) {
+        scheduleFocusHandBack()
+    }
+
     func windowDidResize(_ notification: Notification) {
         snapActiveWindow()
     }
@@ -241,7 +260,7 @@ final class SingleWindowController: NSObject, NSWindowDelegate {
         // A Claude that just started needs a moment for its window.
         var found = false
         for _ in 0..<(runningPID == nil ? 40 : 3) {
-            if let pid = model.instance(for: profile)?.pid, AccessibilityWindow.main(of: pid) != nil {
+            if let pid = model.instance(for: profile)?.pid, ClaudeMainWindows.shared.window(of: pid) != nil {
                 found = true
                 break
             }
@@ -266,33 +285,12 @@ final class SingleWindowController: NSObject, NSWindowDelegate {
         }
     }
 
-    /// Hides an account's Claude. A clone kept out of the Dock runs as an
-    /// accessory app, which macOS does not hide on request, so its windows
-    /// go to the Dock instead.
     private func putAway(pid: pid_t) {
-        guard let app = NSRunningApplication(processIdentifier: pid) else { return }
-        if app.activationPolicy == .regular, app.hide() { return }
-        if AccessibilityWindow.setHidden(true, pid: pid), app.isHidden { return }
-        guard AccessibilityPermission.isGranted else { return }
-        var minimized = false
-        for window in AccessibilityWindow.all(of: pid) where !window.isMinimized && !window.isFullScreen {
-            minimized = window.setMinimized(true) || minimized
-        }
-        if minimized {
-            minimizedPIDs.insert(pid)
-        }
+        AccountHider.shared.hide(pid: pid)
     }
 
-    /// Undoes `putAway`. Synchronous where it can be, so it also works
-    /// while Lanes quits.
     private func bringBack(pid: pid_t) {
-        if !AccessibilityWindow.setHidden(false, pid: pid) {
-            NSRunningApplication(processIdentifier: pid)?.unhide()
-        }
-        guard minimizedPIDs.remove(pid) != nil else { return }
-        for window in AccessibilityWindow.all(of: pid) where window.isMinimized {
-            window.setMinimized(false)
-        }
+        AccountHider.shared.show(pid: pid)
     }
 
     /// A Claude window left on another desktop would pull the user there.
@@ -301,7 +299,7 @@ final class SingleWindowController: NSObject, NSWindowDelegate {
     private func bringToCurrentSpace(pid: pid_t) async {
         guard AccessibilityPermission.isGranted,
               !ClaudeWindowList.hasWindowOnScreen(pid: pid),
-              let window = AccessibilityWindow.main(of: pid),
+              let window = ClaudeMainWindows.shared.window(of: pid),
               !window.isFullScreen else { return }
         if !window.isMinimized {
             window.setMinimized(true)
@@ -325,7 +323,7 @@ final class SingleWindowController: NSObject, NSWindowDelegate {
         guard !isApplying, let window, window.isVisible, !window.isMiniaturized,
               AccessibilityPermission.isGranted,
               let pid = activePID,
-              let claude = AccessibilityWindow.main(of: pid),
+              let claude = ClaudeMainWindows.shared.window(of: pid),
               !claude.isFullScreen, !claude.isMinimized else { return }
         let target = SingleWindowGeometry.claudeFrame(window: window.frame, sidebarWidth: Self.sidebarWidth, mainScreenHeight: mainScreenHeight)
         observe(claude, pid: pid)
@@ -339,8 +337,10 @@ final class SingleWindowController: NSObject, NSWindowDelegate {
         }
     }
 
+    /// Watches the account's main window, again whenever that window is
+    /// another one than before (Claude closed it and opened a new one).
     private func observe(_ claude: AccessibilityWindow, pid: pid_t) {
-        guard observedPID != pid || windowObserver == nil else { return }
+        if observedPID == pid, let windowObserver, windowObserver.window.isSame(as: claude) { return }
         windowObserver?.stop()
         observedPID = pid
         windowObserver = AccessibilityWindowObserver(pid: pid, window: claude) { [weak self] in
@@ -353,8 +353,14 @@ final class SingleWindowController: NSObject, NSWindowDelegate {
     /// The user moved or resized Claude's window: the Lanes window follows.
     private func claudeWindowChanged() {
         guard !isApplying, let window, let pid = observedPID, pid == activePID,
-              let claude = AccessibilityWindow.main(of: pid), let frame = claude.frame,
-              !claude.isFullScreen, !claude.isMinimized else { return }
+              let claude = ClaudeMainWindows.shared.window(of: pid) else { return }
+        // The watched window closed and another became the main one: it is
+        // put in place, not followed.
+        if let windowObserver, !windowObserver.window.isSame(as: claude) {
+            snapActiveWindow()
+            return
+        }
+        guard let frame = claude.frame, !claude.isFullScreen, !claude.isMinimized else { return }
         let target = SingleWindowGeometry.windowFrame(around: frame, sidebarWidth: Self.sidebarWidth, mainScreenHeight: mainScreenHeight)
         guard !TabGeometry.isClose(target, window.frame) else { return }
         isApplying = true
@@ -381,9 +387,7 @@ final class SingleWindowController: NSObject, NSWindowDelegate {
         // active account, which must already be this one.
         let switched = activeProfileID != id
         activeProfileID = id
-        if minimizedPIDs.contains(pid) {
-            bringBack(pid: pid)
-        }
+        AccountHider.shared.restoreMinimized(pid: pid)
         if !window.isVisible || window.isMiniaturized {
             // The window was closed; the account brings it back, behind
             // Claude and without taking the focus.
@@ -398,6 +402,33 @@ final class SingleWindowController: NSObject, NSWindowDelegate {
         snapActiveWindow()
         keepWindowUnderClaude()
         refreshStage()
+    }
+
+    // MARK: The keyboard
+
+    /// The Lanes window only lists the accounts; typing belongs to Claude.
+    /// When Lanes comes forward (Cmd-Tab, a click on the list, the Dock),
+    /// the active account's Claude gets the keyboard back a moment later,
+    /// unless Lanes opened another window of its own or a menu meanwhile.
+    private func scheduleFocusHandBack() {
+        guard isOn, let window, window.isVisible, !window.isMiniaturized else { return }
+        focusHandBack?.cancel()
+        focusHandBack = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled else { return }
+            self?.handFocusToClaude()
+        }
+    }
+
+    private func handFocusToClaude() {
+        guard isOn, NSApp.isActive, let window, NSApp.keyWindow === window,
+              !isMenuOpen, NSEvent.pressedMouseButtons == 0,
+              openingProfileID == nil,
+              let pid = activePID, ClaudeWindowList.hasWindowOnScreen(pid: pid),
+              let app = NSRunningApplication(processIdentifier: pid), !app.isHidden else { return }
+        NSApp.yieldActivation(to: app)
+        let handed = app.activate(from: NSRunningApplication.current, options: [])
+        Journal.note(.windows, "Single-window mode: keyboard handed to the active account: \(handed ? "yes" : "no")")
     }
 
     // MARK: The right side
@@ -430,7 +461,7 @@ final class SingleWindowController: NSObject, NSWindowDelegate {
     private func refreshStage() {
         guard let pid = activePID,
               let app = NSRunningApplication(processIdentifier: pid), !app.isHidden,
-              let claude = AccessibilityWindow.main(of: pid), !claude.isMinimized, !claude.isFullScreen,
+              let claude = ClaudeMainWindows.shared.window(of: pid), !claude.isMinimized, !claude.isFullScreen,
               ClaudeWindowList.hasWindowOnScreen(pid: pid) else {
             setStageCovered(false)
             return
@@ -466,6 +497,11 @@ enum ClaudeWindowList {
                 && (info[kCGWindowOwnerPID as String] as? Int).map(pid_t.init) == pid
                 && (info[kCGWindowAlpha as String] as? Double ?? 1) > 0
         }
+    }
+
+    /// How many normal windows the app has on the current desktop.
+    static func windowCount(pid: pid_t) -> Int {
+        normalWindows(of: pid).count
     }
 
     /// True when the app has a normal window on the current desktop.

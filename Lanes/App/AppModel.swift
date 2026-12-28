@@ -127,6 +127,8 @@ final class AppModel {
     @ObservationIgnored private let sampler = ResourceSampler()
     @ObservationIgnored private let activityWatcher = ClaudeCodeActivityWatcher()
     @ObservationIgnored private let accountFrame = AccountFrame()
+    /// Writes window and account events into the journal; set at launch.
+    @ObservationIgnored var windowEvents: WindowEventRecorder?
     @ObservationIgnored private let clipboardGuard = ClipboardGuard()
     @ObservationIgnored private let doneNotices: ClaudeCodeDoneNotices
     /// "Bitti Haberi" is on: Claude Code sessions Lanes starts tell Lanes
@@ -563,6 +565,7 @@ final class AppModel {
                 isFrontmost: front == item.pid,
                 cpuPercent: byProfile[item.id]?.cpuPercent
             ) else { continue }
+            Journal.note(.accounts, "Quitting PID \(item.pid): unused for \(profile.idleQuitMinutes ?? 0) minutes")
             Log.instances.info("Quitting an account left unused for \(profile.idleQuitMinutes ?? 0) minutes")
             InstanceLauncher.terminate(pid: item.pid)
             lastActiveAt[item.id] = nil
@@ -572,13 +575,31 @@ final class AppModel {
 
     // MARK: Focus
 
-    /// With focus mode on, hides every other account's Claude when one comes
-    /// forward. Hiding is what Cmd-H does: nothing quits.
+    /// With focus mode on, hides the other accounts' Claudes that share the
+    /// screen with the one that came forward. Hiding is what Cmd-H does:
+    /// nothing quits.
+    ///
+    /// Only windows on the desktop in view are hidden. Swiping to another
+    /// desktop brings that desktop's Claude forward; hiding every other
+    /// account then emptied the desktops the user had just left, so their
+    /// windows were gone when the user swiped back.
     private func hideOtherAccountsIfFocusing(front pid: pid_t) {
         guard Preferences.focusModeEnabled, !Preferences.tabModeEnabled,
               instances.contains(where: { $0.pid == pid && $0.profileID != nil }) else { return }
-        for instance in instances where instance.pid != pid && instance.profileID != nil {
-            NSRunningApplication(processIdentifier: instance.pid)?.hide()
+        AccountHider.shared.restoreMinimized(pid: pid)
+        Task { @MainActor in
+            // The window list shows the new desktop only once the swipe ends.
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+            var hidden = 0
+            for instance in self.instances where instance.pid != pid && instance.profileID != nil
+                && ClaudeWindowList.hasWindowOnScreen(pid: instance.pid) {
+                AccountHider.shared.hide(pid: instance.pid)
+                hidden += 1
+            }
+            if hidden > 0 {
+                Journal.note(.windows, "Focus mode: hid \(hidden) accounts on this desktop")
+            }
         }
     }
 
@@ -1435,6 +1456,7 @@ final class AppModel {
         case let .activate(pid):
             let inFront = await InstanceLauncher.activate(pid: pid)
             Log.instances.info("Bring forward PID \(pid): \(inFront ? "in front" : "stayed behind", privacy: .public)")
+            Journal.note(.accounts, "Bring forward PID \(pid): \(inFront ? "in front" : "stayed behind")")
             if !inFront {
                 stayedBehind = pid
             }
@@ -2460,7 +2482,7 @@ final class AppModel {
         var frames: [String: SceneWindowFrame] = [:]
         for profile in scene.profiles(in: library) {
             guard let pid = instance(for: profile)?.pid,
-                  let window = AccessibilityWindow.main(of: pid),
+                  let window = ClaudeMainWindows.shared.window(of: pid),
                   !window.isMinimized, !window.isFullScreen,
                   let frame = window.frame else { continue }
             frames[profile.id.rawValue] = SceneWindowFrame(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height)
@@ -2489,7 +2511,7 @@ final class AppModel {
             let frame = CGRect(x: saved.x, y: saved.y, width: saved.width, height: saved.height)
             for _ in 0..<20 {
                 refreshInstances()
-                if let pid = instance(for: profile)?.pid, let window = AccessibilityWindow.main(of: pid), !window.isFullScreen {
+                if let pid = instance(for: profile)?.pid, let window = ClaudeMainWindows.shared.window(of: pid), !window.isFullScreen {
                     window.setFrame(frame)
                     break
                 }
@@ -2597,10 +2619,8 @@ final class AppModel {
         )
     }
 
-    /// Copies the diagnostics report and saves it in the Diagnostics folder.
-    /// Returns the saved file, or nil when it could not be written.
-    @discardableResult
-    func prepareDiagnostics() -> URL? {
+    /// The diagnostics report as Markdown, also used by Sorun Bildir.
+    func diagnosticsMarkdown() -> String {
         refreshInstances()
         var folderExists: [ProfileID: Bool] = [:]
         for profile in library.profiles {
@@ -2618,6 +2638,14 @@ final class AppModel {
             generatedAt: Date(),
             homeDirectory: NSHomeDirectory()
         ).markdown()
+        return report
+    }
+
+    /// Copies the diagnostics report and saves it in the Diagnostics folder.
+    /// Returns the saved file, or nil when it could not be written.
+    @discardableResult
+    func prepareDiagnostics() -> URL? {
+        let report = diagnosticsMarkdown()
         SystemActions.copy(report)
         let file = paths.diagnosticsDirectory.appendingPathComponent("lanes-tanilama.md", isDirectory: false)
         do {

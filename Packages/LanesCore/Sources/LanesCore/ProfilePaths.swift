@@ -35,6 +35,16 @@ public struct ProfilePaths: Sendable, Equatable {
         root.appendingPathComponent("Diagnostics", isDirectory: true)
     }
 
+    /// Lanes's own event journal, one file a day.
+    public var logsDirectory: URL {
+        root.appendingPathComponent("Logs", isDirectory: true)
+    }
+
+    /// Problem reports made with Sorun Bildir.
+    public var reportsDirectory: URL {
+        root.appendingPathComponent("Reports", isDirectory: true)
+    }
+
     public func profileDirectory(for id: ProfileID) -> URL {
         root
             .appendingPathComponent("Profiles", isDirectory: true)
