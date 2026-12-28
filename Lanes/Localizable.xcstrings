@@ -3979,12 +3979,12 @@
         }
       }
     },
-    "Gizlenen hesaplar kapanmaz. Sekmeli mod açıkken bu ayar kullanılmaz.": {
+    "Yalnız aynı masaüstündeki hesaplar gizlenir, öteki masaüstlerindeki pencerelere dokunulmaz. Gizlenen hesaplar kapanmaz. Sekmeli mod açıkken bu ayar kullanılmaz.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hidden accounts don't quit. This setting doesn't apply in tabbed mode."
+            "value": "Only accounts on the same desktop are hidden; windows on other desktops are left alone. Hidden accounts don't quit. This setting doesn't apply in tabbed mode."
           }
         }
       }

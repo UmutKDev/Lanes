@@ -572,14 +572,31 @@ final class AppModel {
 
     // MARK: Focus
 
-    /// With focus mode on, hides every other account's Claude when one comes
-    /// forward. Hiding is what Cmd-H does: nothing quits.
+    /// With focus mode on, hides the other accounts' Claudes that share the
+    /// screen with the one that came forward. Hiding is what Cmd-H does:
+    /// nothing quits.
+    ///
+    /// Only windows on the desktop in view are hidden. Swiping to another
+    /// desktop brings that desktop's Claude forward; hiding every other
+    /// account then emptied the desktops the user had just left, so their
+    /// windows were gone when the user swiped back.
     private func hideOtherAccountsIfFocusing(front pid: pid_t) {
         guard Preferences.focusModeEnabled, !Preferences.tabModeEnabled,
               instances.contains(where: { $0.pid == pid && $0.profileID != nil }) else { return }
         AccountHider.shared.restoreMinimized(pid: pid)
-        for instance in instances where instance.pid != pid && instance.profileID != nil {
-            AccountHider.shared.hide(pid: instance.pid)
+        Task { @MainActor in
+            // The window list shows the new desktop only once the swipe ends.
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+            var hidden = 0
+            for instance in self.instances where instance.pid != pid && instance.profileID != nil
+                && ClaudeWindowList.hasWindowOnScreen(pid: instance.pid) {
+                AccountHider.shared.hide(pid: instance.pid)
+                hidden += 1
+            }
+            if hidden > 0 {
+                Log.windows.notice("Focus mode: hid \(hidden, privacy: .public) accounts on this desktop")
+            }
         }
     }
 

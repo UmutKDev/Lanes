@@ -240,7 +240,7 @@ private struct GeneralSettings: View {
             } header: {
                 Text("Odak")
             } footer: {
-                Text("Gizlenen hesaplar kapanmaz. Sekmeli mod açıkken bu ayar kullanılmaz.")
+                Text("Yalnız aynı masaüstündeki hesaplar gizlenir, öteki masaüstlerindeki pencerelere dokunulmaz. Gizlenen hesaplar kapanmaz. Sekmeli mod açıkken bu ayar kullanılmaz.")
             }
             Section {
                 Toggle("Öndeki Claude penceresini hesabın renginde çerçevele", isOn: $accountFrame)
