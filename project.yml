@@ -239,6 +239,13 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.umutkdev.Lanes.Safari
         PRODUCT_NAME: LanesSafari
+      configs:
+        # Debug builds carry the extension under their own id. Safari knows
+        # an extension by its id, and a build folder copy of Lanes with the
+        # release id took the extension over from /Applications/Lanes.app:
+        # Safari turned it off and emptied its storage (the account list).
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: com.umutkdev.Lanes.Safari.debug
   # The same extension for the Mac App Store, inside "Lanes for Safari"
   # (LanesForSafari). Same code and web files, its own bundle id.
   LanesForSafariExtension:

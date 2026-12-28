@@ -1,6 +1,26 @@
 {
   "sourceLanguage": "tr",
   "strings": {
+    "Safari, Lanes güncellenince eklentiyi kapattı. Açmak için Safari'de Lanes'in kutusunu yeniden işaretle. Hesapların ve oturumların yerinde, yeniden giriş yapman gerekmez.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safari turned the extension off when Lanes was updated. To turn it back on, check the Lanes box in Safari again. Your accounts and sessions are still there; you don't need to sign in again."
+          }
+        }
+      }
+    },
+    "Safari eklentisi kapandı": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Safari extension was turned off"
+          }
+        }
+      }
+    },
     "Sorun Bildir": {
       "localizations": {
         "en": {

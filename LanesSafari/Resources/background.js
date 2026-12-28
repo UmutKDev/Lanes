@@ -24,25 +24,137 @@ const t = (key, subs) => (api.i18n && api.i18n.getMessage(key, subs)) || key;
 // MARK: State
 
 let stateCache = null;
+let stateLoading = null;
 
-async function loadState() {
-  if (stateCache) return stateCache;
-  const stored = (await api.storage.local.get(STATE_KEY))[STATE_KEY] || {};
-  stateCache = {
+// The account list is also kept in the Keychain (BACKUP_KEY), because
+// Safari can empty the extension's storage: when Lanes is updated, when a
+// second copy of Lanes (a build folder) is registered, or when the
+// extension is turned off and on. The saved sessions were always in the
+// Keychain; without the list they could not be reached and every account
+// had to be signed in again.
+const BACKUP_KEY = "backup.accounts";
+let lastBackup = null;
+let backupTimer = null;
+// An empty list replaces a saved copy only after the user removed the last
+// account. Otherwise an empty list means the storage was emptied and the
+// Keychain could not be read in time: the copy is what brings it back.
+let allowEmptyBackup = false;
+
+function loadState() {
+  if (stateCache) return Promise.resolve(stateCache);
+  if (!stateLoading) {
+    stateLoading = readState().then(
+      (state) => {
+        stateCache = state;
+        stateLoading = null;
+        return state;
+      },
+      (error) => {
+        stateLoading = null;
+        throw error;
+      }
+    );
+  }
+  return stateLoading;
+}
+
+async function readState() {
+  const all = await api.storage.local.get(STATE_KEY);
+  let stored = all[STATE_KEY];
+  let restored = false;
+  if (!stored || !Array.isArray(stored.accounts)) {
+    const backup = await readBackup();
+    if (backup) {
+      stored = Object.assign({}, stored || {}, { accounts: backup.accounts, settings: backup.settings || (stored && stored.settings) });
+      restored = true;
+    }
+  }
+  stored = stored || {};
+  const state = {
     accounts: Array.isArray(stored.accounts) ? stored.accounts : [],
-    activeId: stored.activeId || null,
+    activeId: restored ? null : stored.activeId || null,
     settings: Object.assign({}, DEFAULT_SETTINGS, stored.settings || {}),
     capability: stored.capability || "unknown", // "ok" | "hidden" | "unknown"
     vault: stored.vault || "unknown", // "keychain" | "local" | "unknown"
     lanes: stored.lanes || null, // { accounts: [...], updatedAt }
-    pendingCheck: stored.pendingCheck || null,
+    pendingCheck: restored ? null : stored.pendingCheck || null,
   };
-  return stateCache;
+  if (restored) {
+    // The sessions came back from the Keychain with the list. Which account
+    // is signed in is learned again from the page.
+    state.vault = "keychain";
+    await api.storage.local.set({ [STATE_KEY]: state });
+  }
+  // Restored: the copy is already this list. Otherwise write it once, so a
+  // list kept from before this version gets its first copy.
+  lastBackup = restored ? C.backupText(state) : null;
+  if (!restored) setTimeout(scheduleBackup, 0);
+  return state;
+}
+
+// True once the Keychain copy was read (or found missing). Until then the
+// copy is never overwritten: it may hold accounts this list lacks.
+let backupKnown = false;
+
+async function readBackup() {
+  try {
+    const reply = await native({ type: "vaultGet", key: BACKUP_KEY });
+    backupKnown = true;
+    return C.parseBackup(reply.value);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Writes the account list to the Keychain a moment after it changes.
+function scheduleBackup() {
+  if (backupTimer) clearTimeout(backupTimer);
+  backupTimer = setTimeout(() => {
+    backupTimer = null;
+    if (!stateCache) return;
+    if (!backupKnown) {
+      restoreLate().catch(() => {});
+      return;
+    }
+    if (!stateCache.accounts.length && !allowEmptyBackup) return;
+    const text = C.backupText(stateCache);
+    if (text === lastBackup) return;
+    native({ type: "vaultSet", key: BACKUP_KEY, value: text }).then(
+      () => {
+        lastBackup = text;
+      },
+      () => {}
+    );
+  }, 1000);
+}
+
+/// The Keychain could not be read at start. Reads the copy now and adds
+/// the accounts this list lacks (for example after the storage was emptied
+/// and the page added the signed-in account again), then saves, which
+/// writes the merged copy.
+async function restoreLate() {
+  return serial(async () => {
+    const state = await loadState();
+    const backup = await readBackup();
+    if (!backupKnown) return; // still no answer; the next save tries again
+    if (backup) {
+      const missing = C.mergeBackup(state.accounts, backup.accounts);
+      if (missing.length) {
+        state.accounts = state.accounts.concat(missing);
+        if (state.accounts.length === missing.length) {
+          state.settings = Object.assign({}, DEFAULT_SETTINGS, backup.settings || {});
+        }
+        state.vault = "keychain";
+      }
+    }
+    await saveState();
+  });
 }
 
 async function saveState() {
   if (!stateCache) return;
   await api.storage.local.set({ [STATE_KEY]: stateCache });
+  scheduleBackup();
   refreshBadge();
   rebuildMenus();
   broadcastAppearance();
@@ -430,6 +542,7 @@ async function removeAccount(id) {
     const state = await loadState();
     await vaultDelete(id);
     state.accounts = state.accounts.filter((a) => a.id !== id);
+    allowEmptyBackup = true;
     const wasActive = state.activeId === id;
     if (wasActive) {
       await clearClaudeCookies();

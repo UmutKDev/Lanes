@@ -8,7 +8,12 @@ import SafariServices
 /// in Lanes. Only names, colors, monograms, e-mails and claude.ai account
 /// numbers are shared: never account folders, sessions or Claude data.
 enum SafariExtensionBridge {
-    static let extensionIdentifier = "com.umutkdev.Lanes.Safari"
+    /// The id of the extension inside this copy of Lanes: Debug builds use
+    /// their own (project.yml), so they never stand in for the release.
+    static let extensionIdentifier: String = {
+        let embedded = Bundle.main.builtInPlugInsURL?.appendingPathComponent("LanesSafari.appex")
+        return embedded.flatMap { Bundle(url: $0)?.bundleIdentifier } ?? "com.umutkdev.Lanes.Safari"
+    }()
     static let fileName = "SafariAccounts.json"
 
     enum State: Equatable {

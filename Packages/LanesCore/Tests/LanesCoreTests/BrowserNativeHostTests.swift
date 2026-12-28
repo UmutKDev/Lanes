@@ -37,6 +37,8 @@ final class BrowserNativeHostTests: XCTestCase {
         XCTAssertNil(BrowserNativeHost.extensionID(fromOrigin: "https://claude.ai/"))
         XCTAssertNil(BrowserNativeHost.extensionID(fromOrigin: "chrome-extension://zzz/"))
         XCTAssertTrue(BrowserNativeHost.isValidKey("session.a0f1"))
+        XCTAssertTrue(BrowserNativeHost.isValidKey("backup.accounts"))
+        XCTAssertFalse(BrowserNativeHost.isValidKey("backup.other"))
         XCTAssertFalse(BrowserNativeHost.isValidKey("other.a0f1"))
         XCTAssertFalse(BrowserNativeHost.isValidKey("session.a/../b"))
     }
