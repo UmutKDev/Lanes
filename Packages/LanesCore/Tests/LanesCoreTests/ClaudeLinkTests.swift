@@ -44,6 +44,22 @@ final class ClaudeLinkTests: XCTestCase {
         XCTAssertEqual(LinkRules.LinkKind(.openPage(path: "chat/0f3a")), .resume)
     }
 
+    func testAccountPagesOfTheClaudeApp() {
+        XCTAssertEqual(link("claude://claude.ai/directory/vercel")?.kind, .routable(.openPage(path: "directory/vercel")))
+        XCTAssertEqual(link("claude://claude.ai/customize")?.kind, .routable(.openPage(path: "customize")))
+        XCTAssertEqual(link("claude://claude.ai/tasks")?.kind, .routable(.openPage(path: "tasks")))
+        XCTAssertEqual(link("claude://claude.ai/scheduled-task/t1")?.kind, .routable(.openPage(path: "scheduled-task/t1")))
+        XCTAssertEqual(link("claude://claude.ai/admin-settings/connectors")?.kind, .routable(.settings(path: "admin-settings/connectors")))
+    }
+
+    func testNonRoutableClaudeLinksGoBackToTheStarter() throws {
+        XCTAssertTrue(try XCTUnwrap(link("claude://claude.ai/mcp-auth-callback/sdk?code=x&state=y")).goesBackToStarter)
+        XCTAssertTrue(try XCTUnwrap(link("claude://login/google-auth?code=abc")).goesBackToStarter)
+        XCTAssertTrue(try XCTUnwrap(link("claude://claude.ai/something-new")).goesBackToStarter)
+        XCTAssertFalse(try XCTUnwrap(link("claude://claude.ai/new")).goesBackToStarter)
+        XCTAssertFalse(try XCTUnwrap(link("claude://claude.ai/something-new")).mustNotForward)
+    }
+
     func testUnknownAndForeignLinks() {
         XCTAssertEqual(link("claude://claude.ai/something-new")?.kind, .unknown)
         XCTAssertEqual(link("claude://claude.ai/code/other")?.kind, .unknown)

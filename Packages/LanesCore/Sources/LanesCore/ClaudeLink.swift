@@ -58,6 +58,23 @@ public struct ClaudeLink: Equatable, Sendable {
         }
     }
 
+    /// True for links that go back to the Lanes account that was just in
+    /// front rather than through the rules: sign-in and OAuth returns, and
+    /// links Lanes does not recognise, which may be either in a new form.
+    /// Holding an unknown link back hands `claude://` to the plain Claude
+    /// app for minutes, and a connector return arriving then lands there.
+    public var goesBackToStarter: Bool {
+        !isRoutable
+    }
+
+    /// Pages of the Claude app that belong to one account (connector
+    /// directory, customize, tasks, spaces…). They open in the account the
+    /// rules pick, like a chat page.
+    static let accountPages: Set<String> = [
+        "directory", "customize", "create", "tasks", "task", "space",
+        "scheduled-task", "local_sessions", "claude-code-desktop", "science", "epitaxy",
+    ]
+
     static let claudeHosts: Set<String> = ["claude.ai", "www.claude.ai"]
 
     /// Returns `nil` for links that are neither `claude://` nor claude.ai.
@@ -108,6 +125,10 @@ public struct ClaudeLink: Equatable, Sendable {
             return .routable(.cowork(path: segments.dropFirst().joined(separator: "/")))
         case "settings":
             return .routable(.settings(path: segments.dropFirst().joined(separator: "/")))
+        case "admin-settings":
+            return .routable(.settings(path: segments.joined(separator: "/")))
+        case let page where accountPages.contains(page):
+            return .routable(.openPage(path: segments.joined(separator: "/")))
         case "chat", "project":
             // Only with an id: a bare `chat` is not a page Lanes knows.
             guard segments.count > 1 else { return .unknown }

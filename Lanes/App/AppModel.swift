@@ -288,6 +288,12 @@ final class AppModel {
                     self.lastFrontProfileID = id
                     self.lastActiveAt[id] = Date()
                     self.noteUsed(id)
+                    // A Lanes account in front may be about to start a
+                    // connector sign-in: make sure its return reaches Lanes,
+                    // not the plain Claude app that took `claude://` back.
+                    if self.library.profile(withID: id)?.isDefault == false {
+                        Task { await self.reclaimLinksIfLost() }
+                    }
                 }
             }
         }
@@ -2793,8 +2799,11 @@ final class AppModel {
             // that started it, when that is clear: the last Claude window
             // in front, a Lanes account, still running, in front a few
             // minutes ago. macOS itself would hand it to the plain Claude
-            // app, which never asked for it.
-            if let link, link.mustNotForward, let starter = returnLinkStarter() {
+            // app, which never asked for it. An unknown Claude link goes
+            // there too: holding it back gives `claude://` to the plain
+            // app for minutes, and a connector return arriving meanwhile
+            // would land there.
+            if let link, link.goesBackToStarter, let starter = returnLinkStarter() {
                 let kind = Self.kindName(link)
                 Task {
                     do {
