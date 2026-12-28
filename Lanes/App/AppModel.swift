@@ -127,6 +127,8 @@ final class AppModel {
     @ObservationIgnored private let sampler = ResourceSampler()
     @ObservationIgnored private let activityWatcher = ClaudeCodeActivityWatcher()
     @ObservationIgnored private let accountFrame = AccountFrame()
+    /// Writes window and account events into the journal; set at launch.
+    @ObservationIgnored var windowEvents: WindowEventRecorder?
     @ObservationIgnored private let clipboardGuard = ClipboardGuard()
     @ObservationIgnored private let doneNotices: ClaudeCodeDoneNotices
     /// "Bitti Haberi" is on: Claude Code sessions Lanes starts tell Lanes
@@ -563,6 +565,7 @@ final class AppModel {
                 isFrontmost: front == item.pid,
                 cpuPercent: byProfile[item.id]?.cpuPercent
             ) else { continue }
+            Journal.note(.accounts, "Quitting PID \(item.pid): unused for \(profile.idleQuitMinutes ?? 0) minutes")
             Log.instances.info("Quitting an account left unused for \(profile.idleQuitMinutes ?? 0) minutes")
             InstanceLauncher.terminate(pid: item.pid)
             lastActiveAt[item.id] = nil
@@ -595,7 +598,7 @@ final class AppModel {
                 hidden += 1
             }
             if hidden > 0 {
-                Log.windows.notice("Focus mode: hid \(hidden, privacy: .public) accounts on this desktop")
+                Journal.note(.windows, "Focus mode: hid \(hidden) accounts on this desktop")
             }
         }
     }
@@ -1453,6 +1456,7 @@ final class AppModel {
         case let .activate(pid):
             let inFront = await InstanceLauncher.activate(pid: pid)
             Log.instances.info("Bring forward PID \(pid): \(inFront ? "in front" : "stayed behind", privacy: .public)")
+            Journal.note(.accounts, "Bring forward PID \(pid): \(inFront ? "in front" : "stayed behind")")
             if !inFront {
                 stayedBehind = pid
             }
@@ -2615,10 +2619,8 @@ final class AppModel {
         )
     }
 
-    /// Copies the diagnostics report and saves it in the Diagnostics folder.
-    /// Returns the saved file, or nil when it could not be written.
-    @discardableResult
-    func prepareDiagnostics() -> URL? {
+    /// The diagnostics report as Markdown, also used by Sorun Bildir.
+    func diagnosticsMarkdown() -> String {
         refreshInstances()
         var folderExists: [ProfileID: Bool] = [:]
         for profile in library.profiles {
@@ -2636,6 +2638,14 @@ final class AppModel {
             generatedAt: Date(),
             homeDirectory: NSHomeDirectory()
         ).markdown()
+        return report
+    }
+
+    /// Copies the diagnostics report and saves it in the Diagnostics folder.
+    /// Returns the saved file, or nil when it could not be written.
+    @discardableResult
+    func prepareDiagnostics() -> URL? {
+        let report = diagnosticsMarkdown()
         SystemActions.copy(report)
         let file = paths.diagnosticsDirectory.appendingPathComponent("lanes-tanilama.md", isDirectory: false)
         do {

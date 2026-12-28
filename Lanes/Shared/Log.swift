@@ -7,7 +7,4 @@ import os
 enum Log {
     static let app = Logger(subsystem: "com.umutkdev.Lanes", category: "app")
     static let instances = Logger(subsystem: "com.umutkdev.Lanes", category: "instances")
-    /// Window decisions (which window was picked, how an account was hidden,
-    /// where the focus went), at notice level so they stay in the log.
-    static let windows = Logger(subsystem: "com.umutkdev.Lanes", category: "windows")
 }

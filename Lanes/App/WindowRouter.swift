@@ -13,6 +13,7 @@ final class WindowRouter {
     @ObservationIgnored private var mainWindowController: MainWindowController?
     @ObservationIgnored private var paletteController: PaletteController?
     @ObservationIgnored private var onboardingController: OnboardingWindowController?
+    @ObservationIgnored private var feedbackController: FeedbackWindowController?
 
     init(model: AppModel) {
         self.model = model
@@ -50,6 +51,18 @@ final class WindowRouter {
         let open = onboardingController?.window?.isVisible == true ? onboardingController : nil
         let controller = open ?? OnboardingWindowController(model: model, router: self)
         onboardingController = controller
+        guard let window = controller.window else { return }
+        Task { @MainActor in
+            _ = await WindowActivator.bringForward(window, alwaysInDock: true)
+        }
+    }
+
+    /// Sorun Bildir, in its own window. A closed one starts empty again.
+    func showFeedback() {
+        statusItemController?.closePanel()
+        let open = feedbackController?.window?.isVisible == true ? feedbackController : nil
+        let controller = open ?? FeedbackWindowController(model: model)
+        feedbackController = controller
         guard let window = controller.window else { return }
         Task { @MainActor in
             _ = await WindowActivator.bringForward(window, alwaysInDock: true)

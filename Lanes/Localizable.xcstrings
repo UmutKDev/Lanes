@@ -1,6 +1,206 @@
 {
   "sourceLanguage": "tr",
   "strings": {
+    "Sorun Bildir": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Report a Problem"
+          }
+        }
+      }
+    },
+    "Sorun Bildir…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Report a Problem…"
+          }
+        }
+      }
+    },
+    "Ne oldu?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What happened?"
+          }
+        }
+      }
+    },
+    "Ne yaptığını, ne beklediğini ve ne olduğunu kendi cümlelerinle yaz. Kısa olması sorun değil; Lanes o sırada olanları kendisi ekliyor.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write in your own words what you did, what you expected and what happened. Short is fine; Lanes adds what it saw at the time."
+          }
+        }
+      }
+    },
+    "Ne zaman oldu?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When did it happen?"
+          }
+        }
+      }
+    },
+    "Az önce (son 10 dakika)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Just now (last 10 minutes)"
+          }
+        }
+      }
+    },
+    "Son yarım saat": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last half hour"
+          }
+        }
+      }
+    },
+    "Son 2 saat": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last 2 hours"
+          }
+        }
+      }
+    },
+    "Bugün": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Today"
+          }
+        }
+      }
+    },
+    "Rapora hesapların şu anki durumu, pencere ayarları, Lanes'in o süredeki günlüğü ve tanılama bilgisi eklenir. Hesap adları yerine numara yazılır, pencerelerin içi okunmaz. Rapor yalnız sen gönderirsen Mac'inden çıkar.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The report includes the accounts' current state, window settings, Lanes's journal for that time and diagnostics. Accounts appear as numbers instead of names, and window contents are never read. The report leaves your Mac only if you send it."
+          }
+        }
+      }
+    },
+    "Rapor panoya kopyalandı, dosyaya yazılamadı.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Report copied; it could not be saved to a file."
+          }
+        }
+      }
+    },
+    "Rapor panoya kopyalandı ve Raporlar klasörüne kaydedildi.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Report copied and saved in the Reports folder."
+          }
+        }
+      }
+    },
+    "GitHub'da Bildir": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Report on GitHub"
+          }
+        }
+      }
+    },
+    "GitHub'da yeni bir sorun açar. Rapor dosyasını oraya sürükleyip bırakabilirsin.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens a new issue on GitHub. You can drag the report file into it."
+          }
+        }
+      }
+    },
+    "Raporu Hazırla": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prepare Report"
+          }
+        }
+      }
+    },
+    "Bir şey ters gittiyse": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If something went wrong"
+          }
+        }
+      }
+    },
+    "Günlük": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Journal"
+          }
+        }
+      }
+    },
+    "Raporlar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reports"
+          }
+        }
+      }
+    },
+    "Geri bildirim": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedback"
+          }
+        }
+      }
+    },
+    "Lanes pencere, masaüstü ve hesap olaylarını 7 gün boyunca Günlük klasörüne yazar. Sorun Bildir bunları senin açıklamanla tek bir rapora koyar.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lanes writes window, desktop and account events to the Journal folder and keeps them for 7 days. Report a Problem puts them together with your description in one report."
+          }
+        }
+      }
+    },
     "": {
       "localizations": {
         "en": {

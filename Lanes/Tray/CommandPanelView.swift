@@ -313,6 +313,9 @@ struct CommandPanelView: View {
                 }
                 Divider()
             }
+            Button("Sorun Bildir…") {
+                router.showFeedback()
+            }
             if model.updater.isAvailable {
                 Button("Güncellemeleri Denetle…") {
                     model.updater.checkNow()

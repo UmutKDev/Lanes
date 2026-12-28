@@ -387,6 +387,7 @@ private struct UpdateSettings: View {
 
 private struct AdvancedSettings: View {
     @Environment(AppModel.self) private var model
+    @Environment(WindowRouter.self) private var router
     @State private var diagnosticsPrepared = false
     @State private var diagnosticsFile: URL?
 
@@ -417,6 +418,23 @@ private struct AdvancedSettings: View {
                 Text("Tanılama")
             } footer: {
                 Text("Sürümleri, hesapları ve klasör yollarını içerir. Hesap adları yerine numara, ev klasörü yerine ~ yazar; hesap klasörlerinin içi okunmaz.")
+            }
+            Section {
+                LabeledContent {
+                    Button("Sorun Bildir…") {
+                        router.showFeedback()
+                    }
+                    .fixedSize()
+                } label: {
+                    Text("Bir şey ters gittiyse")
+                        .lineLimit(1)
+                }
+                folderRow("Günlük", url: model.paths.logsDirectory)
+                folderRow("Raporlar", url: model.paths.reportsDirectory)
+            } header: {
+                Text("Geri bildirim")
+            } footer: {
+                Text("Lanes pencere, masaüstü ve hesap olaylarını 7 gün boyunca Günlük klasörüne yazar. Sorun Bildir bunları senin açıklamanla tek bir rapora koyar.")
             }
         }
         .settingsForm()

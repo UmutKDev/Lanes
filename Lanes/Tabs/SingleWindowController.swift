@@ -428,7 +428,7 @@ final class SingleWindowController: NSObject, NSWindowDelegate {
               let app = NSRunningApplication(processIdentifier: pid), !app.isHidden else { return }
         NSApp.yieldActivation(to: app)
         let handed = app.activate(from: NSRunningApplication.current, options: [])
-        Log.windows.notice("Single-window mode: keyboard handed to the active account: \(handed ? "yes" : "no", privacy: .public)")
+        Journal.note(.windows, "Single-window mode: keyboard handed to the active account: \(handed ? "yes" : "no")")
     }
 
     // MARK: The right side
@@ -497,6 +497,11 @@ enum ClaudeWindowList {
                 && (info[kCGWindowOwnerPID as String] as? Int).map(pid_t.init) == pid
                 && (info[kCGWindowAlpha as String] as? Double ?? 1) > 0
         }
+    }
+
+    /// How many normal windows the app has on the current desktop.
+    static func windowCount(pid: pid_t) -> Int {
+        normalWindows(of: pid).count
     }
 
     /// True when the app has a normal window on the current desktop.

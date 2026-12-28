@@ -26,7 +26,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
         CodeSignature.readInBackground()
         Notifier.setUp()
+        Journal.shared.start(directory: model.paths.logsDirectory)
         model.start()
+        let windowEvents = WindowEventRecorder(model: model)
+        model.windowEvents = windowEvents
+        windowEvents.start()
         IntentBridge.model = model
         LanesFocusFilter.restore(into: model)
         let statusItemController = StatusItemController(model: model, router: router)
@@ -161,6 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        Journal.note(.app, "Lanes quitting")
         model.flushFrontTime()
         singleWindowController?.restoreAccounts()
         AccountHider.shared.restoreAll()

@@ -202,7 +202,7 @@ final class ClaudeMainWindows {
         }
         let window = windows[index]
         if previous.map(window.isSame(as:)) != true {
-            Log.windows.notice("Picked an account's main window (\(windows.count, privacy: .public) windows, PID \(pid, privacy: .public))")
+            Journal.note(.windows, "Picked an account's main window (\(windows.count) windows, PID \(pid))")
         }
         picked[pid] = window
         return window
@@ -225,12 +225,16 @@ final class AccountHider {
 
     func hide(pid: pid_t) {
         guard let app = NSRunningApplication(processIdentifier: pid) else { return }
-        if app.activationPolicy == .regular, app.hide() { return }
+        if app.activationPolicy == .regular, app.hide() {
+            Journal.note(.windows, "Hid PID \(pid)")
+            return
+        }
         if AccessibilityWindow.setHidden(true, pid: pid), AccessibilityWindow.isHidden(pid: pid) == true {
+            Journal.note(.windows, "Hid PID \(pid) through Accessibility")
             return
         }
         guard AccessibilityPermission.isGranted else {
-            Log.windows.notice("Could not hide an account: not hideable and no Accessibility permission")
+            Journal.note(.windows, "Could not hide PID \(pid): not hideable and no Accessibility permission")
             return
         }
         var minimized = false
@@ -239,7 +243,7 @@ final class AccountHider {
         }
         if minimized {
             minimizedPIDs.insert(pid)
-            Log.windows.notice("Minimized an account that would not hide (PID \(pid, privacy: .public))")
+            Journal.note(.windows, "Put the windows of PID \(pid) in the Dock: it would not hide")
         }
     }
 
@@ -250,6 +254,7 @@ final class AccountHider {
             NSRunningApplication(processIdentifier: pid)?.unhide()
         }
         guard minimizedPIDs.remove(pid) != nil else { return }
+        Journal.note(.windows, "Brought the windows of PID \(pid) back from the Dock")
         for window in AccessibilityWindow.all(of: pid) where window.isMinimized {
             window.setMinimized(false)
         }
