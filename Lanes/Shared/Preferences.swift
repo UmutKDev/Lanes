@@ -48,6 +48,10 @@ enum Preferences {
         /// When a link falls to "Öndeki hesap" while several accounts are
         /// open, Lanes asks which one with a menu at the pointer.
         static let linkAsksWhenSeveralOpen = "linkAsksWhenSeveralOpen"
+        /// Every `claude://` link that reaches Lanes, sign-in and connector
+        /// returns included, asks which account takes it when more than one
+        /// could.
+        static let linkAlwaysAsks = "linkAlwaysAsks"
     }
 
     /// Whether this launch should open the Başlarken tour: a new install
